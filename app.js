@@ -1,0 +1,1024 @@
+{
+const C = CORE;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const F2 = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
+const F0 = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+const FP = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 1 });
+const eur = (v, d = 2) => v == null || v === "" || !isFinite(v) ? "–" : (d ? F2 : F0).format(v);
+const sgn = (v, d = 0) => v == null || !isFinite(v) ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + eur(Math.abs(v), d);
+const FP2 = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 2 });
+const pct = v => v == null || !isFinite(v) ? "–" : (Math.abs(v) < 0.1 ? FP2 : FP).format(v).replace("-", "−");
+const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const MC = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const mName = m => cap(MOIS[+m.slice(5, 7) - 1]) + " " + m.slice(0, 4);
+const pad = C.pad;
+const todayISO = () => { const t = new Date(); return t.getFullYear() + "-" + pad(t.getMonth() + 1) + "-" + pad(t.getDate()); };
+const thisMonth = () => todayISO().slice(0, 7);
+const addM = (m, k) => { let y = +m.slice(0, 4), mo = +m.slice(5, 7) - 1 + k; y += Math.floor(mo / 12); mo = ((mo % 12) + 12) % 12; return y + "-" + pad(mo + 1); };
+const dFR = d => d.slice(8, 10) + "/" + d.slice(5, 7);
+const dFull = d => d.slice(8, 10) + "/" + d.slice(5, 7) + "/" + d.slice(0, 4);
+const num = s => C.evalExpr(s);
+const TYPES = { rev: "Revenus", fix: "Charges fixes", var: "Dépenses variables", epa: "Épargne" };
+const TCOL = { rev: "var(--rev)", fix: "var(--dep)", var: "var(--dep)", epa: "var(--epa)" };
+const CATS = { liq: "Liquidités", pla: "Placements", bie: "Biens", det: "Dettes" };
+const CCOL = { liq: "var(--rev)", pla: "var(--epa)", bie: "var(--bie)", det: "var(--neg)" };
+const FREQS = Object.keys(C.FREQ);
+const DEF_POSTES = [["Salaire net","rev"],["Primes / 13e mois / intéressement","rev"],["Aides (APL, prime d'activité…)","rev"],["Remboursements (frais pro, santé…)","rev"],["Autres revenus (ventes, cadeaux…)","rev"],["Loyer / crédit immobilier","fix"],["Charges logement (eau, électricité, chauffage)","fix"],["Assurances (habitation, auto, mutuelle)","fix"],["Internet / téléphone","fix"],["Abonnements (streaming, sport…)","fix"],["Crédits en cours (auto, conso…)","fix"],["Impôts et taxes (taxe foncière…)","fix"],["Courses alimentaires","var"],["Carburant / transports","var"],["Entretien véhicule","var"],["Restaurants / sorties","var"],["Loisirs / hobbies","var"],["Vêtements","var"],["Santé (reste à charge)","var"],["Cadeaux","var"],["Vacances / voyages","var"],["Divers / imprévus","var"],["Livret A / LDDS","epa"],["PEA","epa"],["Assurance-vie","epa"],["Épargne salariale (PEE…)","epa"],["Épargne projet (apport, voyage…)","epa"]];
+const DEF_ITEMS = [["Compte(s) courant(s)","liq"],["Livret A","liq"],["LDDS","liq"],["Autres livrets (LEP, CEL…)","liq"],["PEA (valorisation)","pla"],["Assurance-vie","pla"],["PER","pla"],["Épargne salariale (PEE, PERCOL…)","pla"],["Crypto / autres placements","pla"],["Résidence principale (valeur estimée)","bie"],["Autre immobilier / terrain","bie"],["Véhicule (valeur estimée)","bie"],["Autres biens de valeur","bie"],["Crédit immobilier","det"],["Crédit auto","det"],["Prêt étudiant","det"],["Autres crédits","det"]];
+const ICON = {
+  warn: '<svg viewBox="0 0 20 20"><path d="M10 2 1.5 17h17z" fill="var(--dep)"/><path d="M10 7.5v4.5M10 14.2v.3" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>',
+  info: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.5" fill="var(--rev)"/><path d="M10 9v5M10 6.2v.3" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>',
+  bad: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.5" fill="var(--neg)"/><path d="M6.5 10h7" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  ok: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.5" fill="var(--epa)"/><path d="m6 10.2 2.6 2.6L14 7.5" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+};
+
+function emptyState() {
+  return { v: 2, clotures: {}, settings: { compte: "Compte courant", seuil: 1500 }, postes: DEF_POSTES.map(([nom, type]) => ({ nom, type })), hb: C.HB_DEFAULT, rules: [], ops: [], prevu: {}, overrides: {}, items: DEF_ITEMS.map(([nom, cat], i) => ({ id: "i" + (i + 1), nom, cat })), releves: {}, peaVers: {}, abos: [], objectifs: [] };
+}
+function normalize(d) {
+  const b = emptyState(), S = Object.assign(b, d && typeof d === "object" ? d : {});
+  S.settings = Object.assign({ compte: "Compte courant", seuil: 1500 }, S.settings || {});
+  for (const k of ["postes", "rules", "ops", "items", "abos", "objectifs"]) if (!Array.isArray(S[k])) S[k] = emptyState()[k];
+  for (const k of ["prevu", "overrides", "releves", "peaVers", "clotures"]) if (!S[k] || typeof S[k] !== "object" || Array.isArray(S[k])) S[k] = {};
+  S.ops = S.ops.filter(o => o && /^\d{4}-\d{2}-\d{2}$/.test(o.d) && isFinite(o.amt)).map(o => ({ ...o, lib: String(o.lib ?? ""), acc: String(o.acc ?? ""), txt: String(o.txt ?? "") }));
+  S.hb = S.hb || C.HB_DEFAULT;
+  return S;
+}
+const looksLike = d => d && typeof d === "object" && Array.isArray(d.ops) && Array.isArray(d.postes);
+
+/* ---------- state ---------- */
+let S = null, CLS = [], BC = {}, MONTHS = [], AUTO = null;
+const CFG = window.FIN_CONFIG || {};
+let sb = null, user = null, remoteMeta = null, hasRow = false, lastRow = null;
+let KEY = null, SALT = null, IT = VAULT.IT, baseRev = 0, REMEMBER = false;
+let phase = "loading", dirty = false, ver = 0, saving = null, saveTimer = null, conflict = false, lastSaved = null, idleTimer = null;
+const DEV = "d" + Math.random().toString(36).slice(2, 10);
+const UI = { month: null, year: null, bm: null, editPrev: false, ops: { m: "", p: "", q: "", other: false, n: 80 }, rel: null, rq: "", cl: null, kpT: null };
+let setupKey = "", setupData = null;
+const TOUCH = matchMedia("(pointer:coarse)").matches;
+
+function recompute() {
+  CLS = C.classify(S); BC = {}; AUTO = null;
+  const c = C.up(S.settings.compte), ms = new Set();
+  for (const o of S.ops) if (C.up(o.acc) === c) ms.add(o.d.slice(0, 7));
+  MONTHS = [...ms].sort();
+}
+const bud = y => BC[y] || (BC[y] = C.budget(S, String(y), CLS, todayISO()));
+const ptype = nom => (S.postes.find(p => p.nom === nom) || {}).type;
+const years = () => { const s = new Set([thisMonth().slice(0, 4), ...MONTHS.map(m => m.slice(0, 4)), ...Object.keys(S.prevu)]); return [...s].sort(); };
+const defMonth = () => { const t = thisMonth(); return MONTHS.includes(t) || !MONTHS.length ? t : MONTHS[MONTHS.length - 1]; };
+function autoOf(i) {
+  if (!AUTO) AUTO = C.compileRules(S.rules);
+  const o = S.ops[i];
+  if (C.up(o.acc) !== C.up(S.settings.compte)) return C.AUTRE;
+  return C.posteAuto(o.txt || o.lib, AUTO);
+}
+function changed(reclass) { if (reclass) recompute(); else BC = {}; markDirty(); render(); }
+/* ---------- small UI helpers ---------- */
+let toastT;
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 2600); }
+let MH = null;
+function modal(html, handler) { $("#mbody").innerHTML = html; $("#modal").hidden = false; MH = handler || null; const f = $("#mbody").querySelector("[autofocus]"); if (f) f.focus(); }
+function closeModal() { $("#modal").hidden = true; $("#mbody").innerHTML = ""; MH = null; }
+function ask(title, text, ok, danger) {
+  return new Promise(res => {
+    modal(`<h2>${esc(title)}</h2><p>${text}</p><div class="foot"><button class="btn" data-m="no">Annuler</button><button class="btn p${danger ? " d" : ""}" data-m="yes" autofocus>${esc(ok)}</button></div>`,
+      a => { if (a === "yes" || a === "no") { closeModal(); res(a === "yes"); } });
+  });
+}
+function status(s, extra) {
+  const el = $("#stat"); el.dataset.s = s;
+  $("#statT").textContent = { saved: "Enregistré", saving: "Enregistrement…", pending: "Modifié", error: "Erreur d'enregistrement", conflict: "Conflit" }[s] || "";
+  el.title = extra || (lastSaved ? "Dernier enregistrement : " + new Date(lastSaved).toLocaleString("fr-FR") : "");
+}
+function posteOpts(sel, withHB = true) {
+  let h = "";
+  for (const t of ["rev", "fix", "var", "epa"]) {
+    h += `<optgroup label="${TYPES[t]}">` + S.postes.filter(p => p.type === t).map(p => `<option value="${esc(p.nom)}"${p.nom === sel ? " selected" : ""}>${esc(p.nom)}</option>`).join("") + "</optgroup>";
+  }
+  if (withHB) h += `<option value="${esc(S.hb)}"${sel === S.hb ? " selected" : ""}>${esc(S.hb)}</option>`;
+  return h;
+}
+
+/* ---------- storage on this device (non-extractable key) ---------- */
+const IDB = {
+  db() { return new Promise((res, rej) => { let r; try { r = indexedDB.open("mes-finances", 1); } catch (e) { return rej(e); } r.onupgradeneeded = () => r.result.createObjectStore("k"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); setTimeout(() => rej(new Error("idb timeout")), 3000); }); },
+  async get(k) { try { const d = await IDB.db(); return await new Promise(res => { const q = d.transaction("k").objectStore("k").get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch (e) { return undefined; } },
+  async set(k, v) { try { const d = await IDB.db(); await new Promise((res, rej) => { const t = d.transaction("k", "readwrite"); t.objectStore("k").put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); return true; } catch (e) { return false; } },
+  async del(k) { try { const d = await IDB.db(); await new Promise(res => { const t = d.transaction("k", "readwrite"); t.objectStore("k").delete(k); t.oncomplete = res; t.onerror = res; }); } catch (e) { } }
+};
+const idbName = () => "vault:" + (user ? user.id : "");
+
+/* ---------- vault I/O (Supabase: one encrypted row per user, optimistic versioning) ---------- */
+const metaOf = row => row ? Object.assign({}, row.meta, { rev: row.rev, updated_at: row.updated_at }) : null;
+async function fetchRow(full) {
+  const { data, error } = await sb.from("vault").select(full ? "rev,meta,ct,updated_at" : "rev,meta,updated_at").eq("user_id", user.id).maybeSingle();
+  if (error) throw error;
+  if (full) lastRow = data;
+  hasRow = !!data;
+  return data;
+}
+async function readVault(key) {
+  let row = lastRow;
+  if (!row || !remoteMeta || row.rev !== remoteMeta.rev) row = await fetchRow(true);
+  if (!row) { const e = new Error("missing"); e.code = "missing"; throw e; }
+  remoteMeta = metaOf(row);
+  return VAULT.open(key, row.meta.iv, row.meta.z, row.ct);
+}
+function markDirty() { dirty = true; ver++; status("pending"); clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 1200); }
+async function saveNow() {
+  clearTimeout(saveTimer);
+  if (saving) { await saving.catch(() => { }); if (!dirty) return; }
+  if (!KEY || !S) return;
+  saving = (async () => {
+    if (conflict) { status("conflict"); return; }
+    const myVer = ver;
+    status("saving");
+    try {
+      const sealed = await VAULT.seal(KEY, S);
+      const meta = { v: 2, kdf: "PBKDF2-SHA256", it: IT, salt: SALT, iv: sealed.iv, z: sealed.z, at: new Date().toISOString(), dev: DEV };
+      const rev = baseRev + 1;
+      let res;
+      if (!hasRow) res = await sb.from("vault").insert({ user_id: user.id, rev, meta, ct: sealed.ct }).select("rev,updated_at");
+      else res = await sb.from("vault").update({ rev, meta, ct: sealed.ct, updated_at: meta.at }).eq("user_id", user.id).eq("rev", baseRev).select("rev,updated_at");
+      if (res.error && res.error.code !== "23505") throw res.error;
+      if (res.error || !res.data || !res.data.length) {
+        const row = await fetchRow(false); remoteMeta = metaOf(row); showConflict(); return;
+      }
+      hasRow = true; baseRev = rev; lastSaved = meta.at; remoteMeta = Object.assign({}, meta, { rev });
+      lastRow = { rev, meta, ct: sealed.ct, updated_at: meta.at };
+      if (ver === myVer) dirty = false;
+      status(dirty ? "pending" : "saved");
+      if (dirty) saveTimer = setTimeout(saveNow, 1200);
+    } catch (e) {
+      const auth = e && (e.status === 401 || /jwt|token/i.test(e.message || ""));
+      status("error", auth ? "Session expirée" : "Réessaie dans un instant");
+      toast(auth ? "Session expirée : reconnecte-toi." : "Enregistrement impossible pour le moment, nouvel essai bientôt.");
+      clearTimeout(saveTimer); if (!auth) saveTimer = setTimeout(saveNow, 15000);
+      throw e;
+    }
+  })();
+  try { await saving; } finally { saving = null; }
+}
+function showConflict() {
+  conflict = true; status("conflict");
+  $("#banner").innerHTML = `<div class="banner"><b>Tes données ont été modifiées sur un autre appareil.</b><span class="mut">Tes derniers changements ici ne sont pas enregistrés.</span><button class="btn" id="cfLoad">Charger la version de l'autre appareil</button><button class="btn" id="cfKeep">Garder la mienne</button></div>`;
+}
+async function onRemoteChange(m) {
+  if (m.salt !== SALT) { await lock("La clé a été changée sur un autre appareil. Saisis la nouvelle clé."); return; }
+  if (dirty || saving) { showConflict(); return; }
+  try { const d = await readVault(KEY); S = normalize(d); baseRev = remoteMeta.rev; lastSaved = remoteMeta.at; recompute(); render(); toast("Mis à jour depuis un autre appareil"); }
+  catch (e) { showConflict(); }
+}
+let lastCheck = 0;
+async function checkRemote() {
+  if (phase !== "app" || !sb || Date.now() - lastCheck < 20000) return;
+  lastCheck = Date.now();
+  try { const row = await fetchRow(false); const m = metaOf(row); if (m && m.rev !== baseRev && m.dev !== DEV) { remoteMeta = m; onRemoteChange(m); } } catch (e) { }
+}
+/* ---------- gate screens ---------- */
+const LOCKART = '<svg class="lockart" viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="10" width="52" height="44" rx="10" fill="var(--ink)"/><circle cx="32" cy="32" r="11" fill="none" stroke="var(--bg)" stroke-width="3"/><path d="M32 21v5M32 38v5M21 32h5M38 32h5" stroke="var(--bg)" stroke-width="3" stroke-linecap="round"/><rect x="12" y="52" width="8" height="5" rx="2" fill="var(--ink)"/><rect x="44" y="52" width="8" height="5" rx="2" fill="var(--ink)"/></svg>';
+function showGate(html) {
+  document.body.classList.remove("in-app");
+  $("#app").hidden = true; $("#bnav").hidden = true; $("#tabs").hidden = true; $("#stat").hidden = true; $("#lockB").hidden = true;
+  const g = $("#gate"); g.hidden = false; g.innerHTML = `<div class="gcard">${html}</div>`;
+  const f = g.querySelector("[autofocus]"); if (f) f.focus();
+}
+function gateMsg(title, text) { phase = "msg"; showGate(`${LOCKART}<h1>${esc(title)}</h1><p class="lead">${text}</p>`); }
+function gateLogin(msg, signup) {
+  phase = "login";
+  showGate(`${LOCKART}<h1>${signup ? "Créer ton compte" : "Connexion"}</h1>
+  <p class="lead">${signup ? "Une seule fois. Tu recevras un e-mail pour confirmer ton adresse." : "Ton identifiant ouvre le stockage. Ta clé de 50 caractères déchiffrera ensuite tes données."}</p>
+  <form id="lform" autocomplete="on">
+   <label for="lmail" style="display:block;font-weight:600;margin-top:20px">E-mail</label><input class="in" id="lmail" name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required autofocus>
+   <label for="lpass" style="display:block;font-weight:600;margin-top:14px">Mot de passe</label><input class="in" id="lpass" name="password" type="password" autocomplete="${signup ? "new-password" : "current-password"}" minlength="${signup ? 10 : 1}" required>
+   ${signup ? '<p class="mut" style="font-size:14px">10 caractères minimum. Ce mot de passe est différent de ta clé de chiffrement.</p>' : ""}
+   <div class="row"><button class="btn p" type="submit" id="lgo" data-signup="${signup ? 1 : ""}">${signup ? "Créer le compte" : "Se connecter"}</button></div>
+  </form>
+  <p id="lerr" class="err">${msg ? esc(msg) : ""}</p>
+  <p class="mut" style="font-size:14px;margin-top:18px">${signup ? '<button class="btn" type="button" id="lswitch" data-to="login">J\'ai déjà un compte</button>' : '<button class="btn" type="button" id="lswitch" data-to="signup">Créer mon compte</button>'}</p>`);
+}
+const authErr = e => {
+  const m = (e && e.message) || "";
+  if (/invalid login/i.test(m)) return "E-mail ou mot de passe incorrect.";
+  if (/not confirmed/i.test(m)) return "Adresse pas encore confirmée : clique le lien reçu par e-mail.";
+  if (/signups? not allowed|signup is disabled/i.test(m)) return "Les inscriptions sont fermées sur ce site.";
+  if (/already registered/i.test(m)) return "Ce compte existe déjà : connecte-toi.";
+  if (/rate limit/i.test(m)) return "Trop d'essais. Attends quelques minutes.";
+  if (/password/i.test(m)) return "Mot de passe refusé : " + m;
+  return "Connexion impossible pour le moment. Vérifie ton réseau.";
+};
+async function doLogin(signup) {
+  const email = $("#lmail").value.trim(), password = $("#lpass").value, b = $("#lgo");
+  b.disabled = true; b.innerHTML = '<span class="spin"></span>' + (signup ? "Création…" : "Connexion…");
+  try {
+    if (signup) {
+      const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } });
+      if (error) throw error;
+      if (!data.session) return gateMsg("Vérifie ta boîte mail", `Un lien de confirmation a été envoyé à ${esc(email)}. Clique-le, puis reviens ici pour te connecter.`);
+      user = data.session.user;
+    } else {
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      user = data.user;
+    }
+    afterLogin();
+  } catch (e) { b.disabled = false; b.textContent = signup ? "Créer le compte" : "Se connecter"; $("#lerr").textContent = authErr(e); }
+}
+function gateSetup(reset) {
+  phase = "setup"; if (!setupKey) setupKey = VAULT.genKey(50);
+  showGate(`${LOCKART}<h1>${reset ? "Recréer le coffre" : "Ton coffre financier"}</h1>
+  <p class="lead">Tout est chiffré dans ce navigateur (AES-256) avant d'être envoyé. Sans la clé ci-dessous, personne ne peut lire tes données : ni Supabase, ni GitHub, ni Claude.</p>
+  <h2>1. Ta clé de 50 caractères</h2>
+  <div class="keybox" id="keybox">${esc(setupKey.match(/.{1,10}/g).join(" "))}</div>
+  <div class="row"><button class="btn p" id="kcopy">Copier la clé</button><button class="btn" id="kregen">Générer une autre clé</button></div>
+  <label class="chk"><input type="checkbox" id="kok"><span>J'ai rangé cette clé en lieu sûr (gestionnaire de mots de passe, trousseau iCloud…). Perdue, elle ne peut pas être récupérée.</span></label>
+  <h2>2. Tes données de départ</h2>
+  <div class="row"><label class="btn filebtn">Importer une sauvegarde (.json)<input type="file" id="sfile" accept=".json,application/json"></label></div>
+  <p id="sinfo" class="mut">${setupData ? esc(dataInfo(setupData)) : "Aucun fichier choisi."}</p>
+  <label class="chk"><input type="checkbox" id="sempty"><span>Commencer avec un coffre vide</span></label>
+  <h2>3. Cet appareil</h2>
+  <label class="chk"><input type="checkbox" id="srem"><span>Se souvenir de la clé sur cet appareil (seulement sur ton téléphone ou ton Mac perso)</span></label>
+  ${reset ? '<p class="err">Le coffre actuel sera remplacé et ne pourra plus être lu.</p>' : ""}
+  <div class="row"><button class="btn p" id="screate" disabled>Créer le coffre</button></div><p id="serr" class="err"></p>`);
+}
+const dataInfo = d => `${(d.ops || []).length.toLocaleString("fr-FR")} opérations, ${(d.rules || []).length} règles, ${Object.keys(d.releves || {}).length} relevé(s) de patrimoine, ${(d.abos || []).length} abonnement(s)`;
+function setupReady() { const ok = $("#kok")?.checked && (setupData || $("#sempty")?.checked); const b = $("#screate"); if (b) b.disabled = !ok; }
+function gateUnlock(msg) {
+  phase = "unlock";
+  const at = remoteMeta && remoteMeta.at ? new Date(remoteMeta.at).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }) : "";
+  showGate(`${LOCKART}<h1>Mes finances</h1><p class="lead">Coffre chiffré${at ? ", modifié le " + esc(at) : ""}.</p>
+  <form id="uform" autocomplete="on"><input type="text" name="username" autocomplete="username" value="Clé Mes finances" hidden>
+  <label for="ukey" style="display:block;font-weight:600;margin-top:22px">Clé de déverrouillage</label>
+  <div class="pw"><input class="in" id="ukey" name="password" type="password" autocomplete="current-password" spellcheck="false" autocapitalize="off" autocorrect="off" autofocus><button type="button" class="btn" id="ushow">Afficher</button></div>
+  <label class="chk"><input type="checkbox" id="urem"><span>Se souvenir sur cet appareil (personnel uniquement)</span></label>
+  <div class="row"><button class="btn p" id="uopen" type="submit">Déverrouiller</button>${REMEMBER ? '<button class="btn" type="button" id="uremb">Ouvrir avec la clé mémorisée</button>' : ""}</div></form>
+  <p id="uerr" class="err">${msg ? esc(msg) : ""}</p>
+  <details style="margin-top:18px"><summary class="mut">Clé perdue ? Autre compte ?</summary><p class="mut">Sans la clé, les données ne peuvent pas être déchiffrées. Tu peux recréer un coffre à partir d'une sauvegarde exportée.</p><div class="row"><button class="btn d" id="ureset" type="button">Recréer un coffre</button><button class="btn" id="ulogout" type="button">Se déconnecter</button></div></details>`);
+}
+async function doUnlock(keyStr, rem) {
+  const k = VAULT.clean(keyStr);
+  if (k.length < 10) { $("#uerr").textContent = "Colle ta clé de 50 caractères."; return; }
+  const b = $("#uopen"); b.disabled = true; b.innerHTML = '<span class="spin"></span>Déverrouillage…';
+  try {
+    const m = remoteMeta, key = await VAULT.derive(k, m.salt, m.it || VAULT.IT);
+    const d = await readVault(key);
+    if (rem) { if (await IDB.set(idbName(), { salt: m.salt, key })) REMEMBER = true; }
+    startApp(d, key, remoteMeta);
+  } catch (e) {
+    b.disabled = false; b.textContent = "Déverrouiller";
+    $("#uerr").textContent = e.code === "badkey" ? "Clé incorrecte." : "Lecture impossible pour le moment. Réessaie.";
+  }
+}
+async function tryRemembered() {
+  const r = await IDB.get(idbName());
+  if (r && r.key && remoteMeta && r.salt === remoteMeta.salt) {
+    try { const d = await readVault(r.key); REMEMBER = true; return startApp(d, r.key, remoteMeta); }
+    catch (e) { if (e.code === "badkey") await IDB.del(idbName()); }
+  } else REMEMBER = false;
+  gateUnlock();
+}
+async function createVault() {
+  const b = $("#screate"); b.disabled = true; b.innerHTML = '<span class="spin"></span>Chiffrement…';
+  try {
+    const salt = VAULT.newSalt(), key = await VAULT.derive(setupKey, salt, VAULT.IT);
+    S = normalize(setupData || emptyState()); delete S.source;
+    KEY = key; SALT = salt; IT = VAULT.IT; conflict = false;
+    const row = await fetchRow(false); baseRev = row ? row.rev : 0;
+    dirty = true; ver++;
+    await saveNow();
+    if (conflict || dirty) throw new Error("not saved");
+    if ($("#srem")?.checked && await IDB.set(idbName(), { salt, key })) REMEMBER = true;
+    setupKey = ""; setupData = null;
+    enterApp();
+    toast("Coffre créé et chiffré");
+  } catch (e) {
+    clearTimeout(saveTimer); dirty = false; conflict = false; KEY = null; S = null;
+    b.disabled = false; b.textContent = "Créer le coffre";
+    $("#serr").textContent = "La création a échoué. Réessaie dans un instant.";
+  }
+}
+function startApp(d, key, m) {
+  S = normalize(d); KEY = key; SALT = m.salt; IT = m.it || VAULT.IT; baseRev = m.rev; lastSaved = m.at; dirty = false; conflict = false;
+  enterApp();
+}
+function enterApp() {
+  recompute(); phase = "app";
+  $("#gate").hidden = true; $("#gate").innerHTML = "";
+  $("#app").hidden = false; $("#bnav").hidden = false; $("#tabs").hidden = false; $("#stat").hidden = false; $("#lockB").hidden = false;
+  document.body.classList.add("in-app"); $("#banner").innerHTML = "";
+  status(dirty ? "pending" : "saved"); bumpIdle(); render(); window.scrollTo(0, 0);
+}
+async function lock(msg) {
+  if (dirty) { try { await saveNow(); } catch (e) { } }
+  S = null; KEY = null; CLS = []; BC = {}; closeModal(); clearTimeout(idleTimer); UI.cl = null;
+  gateUnlock(msg);
+}
+async function logout() {
+  if (dirty) { try { await saveNow(); } catch (e) { } }
+  await IDB.del(idbName()); REMEMBER = false;
+  S = null; KEY = null; CLS = []; BC = {}; closeModal(); clearTimeout(idleTimer); lastRow = null; remoteMeta = null;
+  try { await sb.auth.signOut(); } catch (e) { }
+  user = null; gateLogin();
+}
+function bumpIdle() { clearTimeout(idleTimer); if (phase === "app" && !REMEMBER) idleTimer = setTimeout(() => lock("Verrouillé après 15 minutes d'inactivité."), 15 * 60 * 1000); }
+
+/* ---------- boot ---------- */
+async function afterLogin() {
+  phase = "loading";
+  showGate('<span class="spin"></span>Ouverture du coffre…');
+  try { const row = await fetchRow(true); remoteMeta = metaOf(row); }
+  catch (e) { return gateMsg("Stockage injoignable", "La lecture du coffre a échoué. Vérifie ton réseau. Si tu n'as pas ouvert l'appli depuis plus d'une semaine, ton projet Supabase gratuit est peut-être en pause : relance-le depuis supabase.com (Resume project), puis recharge la page."); }
+  if (!remoteMeta) gateSetup(); else tryRemembered();
+}
+async function boot() {
+  if (!(window.crypto && crypto.subtle && window.TextEncoder)) return gateMsg("Navigateur non compatible", "Ce navigateur ne permet pas le chiffrement. Ouvre la page en https dans Safari, Chrome ou Firefox à jour.");
+  if (!CFG.url || !CFG.key || /VOTRE|YOUR/i.test(CFG.url + CFG.key)) return gateMsg("Configuration à compléter", "Renseigne l'adresse de ton projet Supabase et sa clé publishable dans le fichier config.js, puis recharge la page.");
+  if (!window.supabase || !window.supabase.createClient) return gateMsg("Fichier manquant", "Le fichier supabase.js n'a pas été trouvé à côté de la page.");
+  sb = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+  sb.auth.onAuthStateChange((ev, session) => { if (ev === "SIGNED_OUT" && phase !== "login") { S = null; KEY = null; user = null; gateLogin("Session terminée : reconnecte-toi."); } });
+  let session = null;
+  try { session = (await sb.auth.getSession()).data.session; } catch (e) { }
+  if (!session) return gateLogin();
+  user = session.user;
+  afterLogin();
+}
+/* ---------- routing ---------- */
+const VIEWS = ["accueil", "budget", "operations", "patrimoine", "reglages", "cloture"];
+const route = () => { const h = location.hash.slice(1); return VIEWS.includes(h) ? h : "accueil"; };
+const RO = new ResizeObserver(es => { for (const e of es) if (e.target._draw) e.target._draw(); });
+function render() {
+  if (phase !== "app" || !S) return;
+  const v = route();
+  for (const n of VIEWS) $("#v-" + n).hidden = n !== v;
+  document.querySelectorAll(".tabs a,.bnav a").forEach(a => a.setAttribute("aria-current", a.getAttribute("href") === "#" + (v === "cloture" ? "accueil" : v) ? "page" : "false"));
+  RO.disconnect();
+  const el = $("#v-" + v);
+  el.innerHTML = ({ accueil: vAccueil, budget: vBudget, operations: vOps, patrimoine: vPatri, reglages: vReglages, cloture: vCloture })[v]();
+  el.querySelectorAll("svg[data-chart]").forEach(s => { s._draw = CHARTS[s.dataset.chart].bind(null, s); RO.observe(s); });
+  if (v === "cloture") clAfterRender();
+}
+function go(v) { if (location.hash !== "#" + v) location.hash = v; else render(); window.scrollTo(0, 0); }
+
+/* ---------- charts ---------- */
+const kfmt = v => Math.abs(v) >= 1000 ? (v / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " k" : Math.round(v).toLocaleString("fr-FR");
+function nice(max) { if (max <= 0) return 100; const p = Math.pow(10, Math.floor(Math.log10(max))), f = max / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
+const barPath = (x, y0, w, h, r) => { if (h < 0.5) return ""; r = Math.min(r, w / 2, h); const y = y0 - h; return `M${x},${y0}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y0}Z`; };
+const CHARTS = {
+  year(s) {
+    const W = s.clientWidth, H = s.clientHeight; if (!W || !H) return;
+    const B = bud(s.dataset.y), sel = +s.dataset.j;
+    const rv = B.tot.rev, dp = B.dep, ml = 40, mr = 6, mt = 10, mb = 26, iw = W - ml - mr, ih = H - mt - mb;
+    const top = nice(Math.max(...rv, ...dp, 1)), y = v => mt + ih - (Math.max(0, v) / top) * ih, gw = iw / 12;
+    const bw = Math.max(3, Math.min(18, gw * 0.3)), narrow = W < 520;
+    let h = "";
+    for (let k = 0; k <= 2; k++) { const v = top * k / 2, yy = y(v); h += `<line x1="${ml}" x2="${W - mr}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${ml - 6}" y="${yy + 4}" text-anchor="end" font-size="12" fill="var(--mut)">${kfmt(v)}</text>`; }
+    for (let j = 0; j < 12; j++) {
+      const cx = ml + gw * j + gw / 2, op = j === sel ? 1 : 0.42, base = y(0);
+      h += `<path d="${barPath(cx - bw - 1, base, bw, base - y(rv[j]), 3)}" fill="var(--rev)" opacity="${op}"/><path d="${barPath(cx + 1, base, bw, base - y(dp[j]), 3)}" fill="var(--dep)" opacity="${op}"/>`;
+      h += `<text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="12" fill="${j === sel ? "var(--ink)" : "var(--mut)"}" font-weight="${j === sel ? 800 : 500}">${narrow ? MOIS[j][0].toUpperCase() : MC[j]}</text>`;
+      const tip = `${cap(MOIS[j])} ${B.year}\nRevenus ${eur(rv[j])}\nDépenses ${eur(dp[j])}\nÉpargne ${eur(B.tot.epa[j])}\nSolde non affecté ${eur(B.solde[j])}`;
+      h += `<rect x="${ml + gw * j}" y="${mt}" width="${gw}" height="${ih + mb}" fill="transparent" data-tip="${esc(tip)}" data-pick="${j}" style="cursor:pointer"/>`;
+    }
+    s.innerHTML = h;
+  },
+  patri(s) {
+    const W = s.clientWidth, H = s.clientHeight; if (!W || !H) return;
+    const ser = C.patriSerie(S).slice(-24); if (!ser.length) { s.innerHTML = ""; return; }
+    const ml = 44, mr = 8, mt = 26, mb = 26, iw = W - ml - mr, ih = H - mt - mb;
+    const top = nice(Math.max(...ser.map(p => p.actifs), 1)), y = v => mt + ih - (v / top) * ih;
+    const gw = iw / Math.max(ser.length, 6), bw = Math.min(46, gw * 0.62);
+    let h = "";
+    for (let k = 0; k <= 2; k++) { const v = top * k / 2, yy = y(v); h += `<line x1="${ml}" x2="${W - mr}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${ml - 6}" y="${yy + 4}" text-anchor="end" font-size="12" fill="var(--mut)">${kfmt(v)}</text>`; }
+    ser.forEach((p, i) => {
+      const x = ml + gw * i + (gw - bw) / 2; let acc = 0;
+      for (const c of ["liq", "pla", "bie"]) { const v = p[c]; if (v > 0) { const y1 = y(acc + v), y0 = y(acc); h += `<rect x="${x}" y="${y1}" width="${bw}" height="${Math.max(0, y0 - y1 - 2)}" fill="${CCOL[c]}" rx="2"/>`; acc += v; } }
+      h += `<text x="${x + bw / 2}" y="${y(acc) - 7}" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ink)">${kfmt(p.net)}</text>`;
+      h += `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle" font-size="12" fill="var(--mut)">${MC[+p.m.slice(5, 7) - 1]}${i === 0 || p.m.endsWith("-01") ? " " + p.m.slice(2, 4) : ""}</text>`;
+      const tip = `${mName(p.m)}\nLiquidités ${eur(p.liq, 0)}\nPlacements ${eur(p.pla, 0)}\nBiens ${eur(p.bie, 0)}\nDettes ${eur(p.det, 0)}\nNet ${eur(p.net, 0)}`;
+      h += `<rect x="${ml + gw * i}" y="${mt}" width="${gw}" height="${ih}" fill="transparent" data-tip="${esc(tip)}"/>`;
+    });
+    s.innerHTML = h;
+  }
+};
+
+/* ---------- views: accueil ---------- */
+function vAccueil() {
+  if (!S.ops.length) return `<div class="empty"><h1>Importe ton premier relevé</h1><p>Exporte le CSV de ta banque puis importe-le dans Opérations.</p><button class="btn p" data-go="operations">Aller aux opérations</button></div>`;
+  const m = UI.month || defMonth(), y = m.slice(0, 4), j = +m.slice(5, 7) - 1, B = bud(y);
+  const pm = addM(m, -1), PB = bud(pm.slice(0, 4)), pj = +pm.slice(5, 7) - 1;
+  const rev = B.tot.rev[j], dep = B.dep[j], epa = B.tot.epa[j], sol = B.solde[j], has = B.nops[j] > 0;
+  const title = !has ? `${mName(m)} : pas encore d'opérations importées` : sol >= 0 ? `${cap(MOIS[j])} : ${eur(sol, 0)} non affectés après dépenses et épargne` : `${cap(MOIS[j])} : ${eur(-sol, 0)} de plus que tes revenus`;
+  const delta = (a, b, good) => { if (!PB.nops[pj] || a == null) return `<small>&nbsp;</small>`; const d = a - b; return `<small>${MC[pj]} : <span class="${d === 0 ? "" : (d > 0) === good ? "pos" : "neg"}">${sgn(d)}</span></small>`; };
+  const opts = [...new Set([...MONTHS, thisMonth()])].sort().reverse().map(x => `<option value="${x}"${x === m ? " selected" : ""}>${mName(x)}</option>`).join("");
+  // dépenses du mois
+  const deps = B.rows.filter(r => (r.type === "fix" || r.type === "var") && r.m[j]).map(r => ({ nom: r.nom, v: r.m[j] || 0, p: r.prevu, t: r.type })).sort((a, b) => b.v - a.v);
+  const nothing = has ? B.rows.filter(r => (r.type === "fix" || r.type === "var") && !r.m[j] && r.prevu > 0).map(r => r.nom) : [];
+  const mx = Math.max(1, ...deps.map(d => Math.max(d.v, d.p)));
+  const depRows = deps.map(d => { const over = d.p > 0 && d.v > d.p; return `<div class="hb"><button class="lk" data-filter="${esc(d.nom)}" data-fm="${m}" style="background:none;border:0;padding:0;text-align:left;font:inherit;font-weight:600">${esc(d.nom)}</button><span class="n"><b>${eur(d.v, 0)}</b> <span class="mut">/ ${d.p ? eur(d.p, 0) : "–"}</span>${over ? ` <span class="neg">${sgn(d.v - d.p)}</span>` : ""}</span><div class="bar"><i style="width:${(d.v / mx * 100).toFixed(1)}%;background:var(--dep)${d.t === "fix" ? ";opacity:.62" : ""}"></i>${d.p ? `<u style="left:${(d.p / mx * 100).toFixed(1)}%"></u>` : ""}</div></div>`; }).join("");
+  // alertes
+  const al = [];
+  const comp = C.up(S.settings.compte);
+  const nac = S.ops.reduce((n, o, i) => n + (CLS[i] === C.A_CLASSER && o.d.startsWith(m) ? 1 : 0), 0);
+  const nacAll = CLS.filter(p => p === C.A_CLASSER).length;
+  if (nac) al.push(["warn", `<a href="#operations" data-filter="${C.A_CLASSER}" data-fm="${m}">${nac} opération${nac > 1 ? "s" : ""} à classer</a> en ${MOIS[j]}`]);
+  else if (nacAll) al.push(["info", `<a href="#operations" data-filter="${C.A_CLASSER}" data-fm="">${nacAll} opération${nacAll > 1 ? "s" : ""} à classer</a> sur d'autres mois`]);
+  if (has && sol < 0) al.push(["bad", `Mois dans le rouge : solde non affecté de ${sgn(sol, 2)}`]);
+  deps.filter(d => d.t === "var" && d.p > 0 && d.v > d.p).slice(0, 3).forEach(d => al.push(["warn", `${esc(d.nom)} : ${eur(d.v, 0)} pour ${eur(d.p, 0)} prévus`]));
+  const lastM = addM(thisMonth(), -1), toClose = !(S.clotures || {})[lastM];
+  const lastRel = C.releveMonths(S).pop();
+  if (lastRel && (S.releves[lastRel] || {}).i5 && S.peaVers[lastRel] == null) al.push(["info", `<a href="#patrimoine" data-rel="${lastRel}">Versements cumulés du PEA</a> à renseigner pour suivre ta plus-value`]);
+  const t0 = todayISO();
+  S.abos.filter(a => a.actif && a.echeance).forEach(a => { const dd = (new Date(a.echeance + "T12:00") - new Date(t0 + "T12:00")) / 864e5; if (dd >= 0 && dd <= 30) al.push(["info", `Échéance ${esc(a.nom)} le ${dFull(a.echeance)} (${eur(a.prix)})`]); });
+  if (!al.length) al.push(["ok", "Rien à signaler ce mois-ci."]);
+  // patrimoine + précaution
+  const ser = C.patriSerie(S), lp = ser[ser.length - 1];
+  const deps12 = []; for (let k = 0; k < 12; k++) { const mm = addM(m, -k), BB = bud(mm.slice(0, 4)), jj = +mm.slice(5, 7) - 1; if (BB.nops[jj]) deps12.push(BB.dep[jj]); }
+  const avgDep = deps12.length ? deps12.reduce((a, b) => a + b, 0) / deps12.length : 0;
+  const prec = lp && avgDep > 0 ? lp.liq / avgDep : null;
+  const abo = C.aboMensuel(S.abos), nab = S.abos.filter(a => a.actif).length;
+  return `${toClose ? `<div class="callout"><div><b style="font-size:20px">Clôturer ${MOIS[+lastM.slice(5, 7) - 1]}</b><p>Relevé N26, classement, soldes et PEA, étape par étape.</p></div><button class="btn" data-clstart="${lastM}">Commencer</button></div>` : ""}<div class="hd"><h1 style="max-width:22ch">${esc(title)}</h1><div class="ctl"><button class="btn" data-mnav="-1" aria-label="Mois précédent">‹</button><select class="sel" id="amonth" aria-label="Mois">${opts}</select><button class="btn" data-mnav="1" aria-label="Mois suivant">›</button></div></div>
+  <div class="kpis">
+   <div class="kpi"><small><span class="dot" style="background:var(--rev)"></span>Revenus</small><b>${has ? eur(rev, 0) : "–"}</b>${delta(rev, PB.tot.rev[pj], true)}</div>
+   <div class="kpi"><small><span class="dot" style="background:var(--dep)"></span>Dépenses</small><b>${has ? eur(dep, 0) : "–"}</b>${delta(dep, PB.dep[pj], false)}</div>
+   <div class="kpi"><small><span class="dot" style="background:var(--epa)"></span>Épargne · ${has && rev ? pct(epa / rev) : "–"}</small><b>${has ? eur(epa, 0) : "–"}</b>${delta(epa, PB.tot.epa[pj], true)}</div>
+   <div class="kpi"><small>Solde non affecté</small><b class="${has && sol < 0 ? "neg" : ""}">${has ? eur(sol, 0) : "–"}</b>${delta(sol, PB.solde[pj], true)}</div>
+  </div>
+  <div class="legend"><span><span class="dot" style="background:var(--rev)"></span>Revenus</span><span><span class="dot" style="background:var(--dep)"></span>Dépenses (fixes + variables)</span><span>Touche un mois pour l'ouvrir</span></div>
+  <div class="fig" style="min-height:240px"><svg data-chart="year" data-y="${y}" data-j="${j}" role="img" aria-label="Revenus et dépenses par mois en ${y}"></svg></div>
+  <div class="grid2">
+   <div class="blk"><h2>Où est parti l'argent en ${MOIS[j]}</h2><p class="mut" style="margin:-6px 0 6px;font-size:14px">Réel / prévu. Le trait marque le prévu.</p>${depRows || '<p class="mut">Aucune dépense.</p>'}${nothing.length ? `<p class="mut" style="font-size:14px;margin-top:10px">Rien encore ce mois pour : ${nothing.map(esc).join(", ")}.</p>` : ""}</div>
+   <div>
+    <div class="blk"><h2>À regarder</h2>${al.map(([i, t]) => `<div class="alert">${ICON[i]}<div>${t}</div></div>`).join("")}</div>
+    <div class="blk"><h2>Patrimoine</h2>${lp ? `<div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr));border-top:0"><div class="kpi"><small>Net (${MC[+lp.m.slice(5, 7) - 1]} ${lp.m.slice(0, 4)})</small><b>${eur(lp.net, 0)}</b></div><div class="kpi"><small>Financier</small><b>${eur(lp.fin, 0)}</b></div></div>
+      ${prec != null ? `<p style="margin:14px 0 0"><b>${prec.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} mois</b> de dépenses couverts par tes liquidités <span class="mut">(objectif 3 à 6)</span></p><div class="gauge"><span style="left:25%;width:25%"></span><i style="left:calc(${Math.min(prec, 12) / 12 * 100}% - 2px)"></i></div><div class="mut" style="display:flex;justify-content:space-between;font-size:12px"><span>0</span><span>6 mois</span><span>12+</span></div>` : ""}` : `<p class="mut">Aucun relevé. <a href="#patrimoine">Saisir un relevé</a></p>`}</div>
+    <div class="blk"><h2>Abonnements</h2><p style="margin:0"><b>${eur(abo)}</b> par mois <span class="mut">pour ${nab} abonnement${nab > 1 ? "s" : ""} actif${nab > 1 ? "s" : ""}, soit ${eur(abo * 12, 0)} par an</span></p></div>
+   </div>
+  </div>`;
+}
+
+/* ---------- views: budget ---------- */
+function vBudget() {
+  const ys = years(), y = UI.year && ys.includes(UI.year) ? UI.year : thisMonth().slice(0, 4), B = bud(y);
+  const j = UI.bm; // null = année
+  const nf = B.filled.reduce((a, b) => a + b, 0);
+  const val = r => j == null ? r.m.reduce((a, v) => a + (v || 0), 0) : r.m[j];
+  const good = (t, v, p) => (t === "rev" || t === "epa") ? v - p : p - v;
+  const chips = `<button aria-pressed="${j == null}" data-bm="">Année</button>` + MC.map((c, k) => `<button aria-pressed="${j === k}" data-bm="${k}"${B.nops[k] ? "" : ' class="mut"'}>${c}</button>`).join("");
+  const T = t => j == null ? B.tot[t].reduce((a, b) => a + b, 0) : B.tot[t][j];
+  const rv = T("rev"), dp = T("fix") + T("var"), ep = T("epa"), so = rv - dp - ep;
+  const pfac = j == null ? Math.max(nf, 1) : 1;
+  const pr = B.prevTot, psol = pr.rev - pr.fix - pr.var - pr.epa;
+  let rows = "";
+  for (const t of ["rev", "fix", "var", "epa"]) {
+    const rs = B.rows.filter(r => r.type === t);
+    const tv = T(t), tp = pr[t] * pfac;
+    rows += `<tr class="sec"><td colspan="5"><span class="dot" style="background:${TCOL[t]}"></span>${TYPES[t]}</td></tr>`;
+    rows += rs.map(r => {
+      const i = B.rows.indexOf(r), v = val(r), p = r.prevu * pfac, g = v == null ? null : good(t, v, p);
+      const isAbo = r.nom === C.ABO_POSTE, raw = (S.prevu[y] || {})[r.nom];
+      const pcell = UI.editPrev ? `<input class="in" inputmode="decimal" id="pv-${i}" data-pv="${esc(r.nom)}" value="${raw == null || raw === "" ? "" : String(raw).replace(".", ",")}" placeholder="${isAbo ? "auto " + C.aboMensuel(S.abos).toLocaleString("fr-FR") : "0"}" aria-label="Prévu ${esc(r.nom)}">` : eur(r.prevu, 0);
+      const w = p > 0 && v != null ? Math.min(100, v / p * 100) : 0;
+      return `<tr><td><button class="lk" data-filter="${esc(r.nom)}" data-fm="${j == null ? y : y + "-" + pad(j + 1)}">${esc(r.nom)}</button>${isAbo && !UI.editPrev ? ' <span class="tag">auto</span>' : ""}</td><td class="n">${pcell}</td><td class="n"><b>${eur(v, 0)}</b>${j == null && nf ? `<div class="mut" style="font-size:12px">${eur(v / nf, 0)}/mois</div>` : ""}</td><td class="n ${g == null || Math.abs(g) < 0.5 ? "" : g > 0 ? "pos" : "neg"}">${g == null || !p ? "–" : sgn(g)}</td><td class="hide-s" style="width:18%"><div class="mini"><i style="width:${w}%;background:${TCOL[t]}"></i></div></td></tr>`;
+    }).join("");
+    rows += `<tr class="sum"><td>Total ${TYPES[t].toLowerCase()}</td><td class="n">${eur(pr[t], 0)}</td><td class="n">${eur(tv, 0)}</td><td class="n">${tp ? sgn(good(t, tv, tp)) : "–"}</td><td class="hide-s"></td></tr>`;
+  }
+  const grid = `<details style="margin-top:28px"><summary style="cursor:pointer;font-weight:700">Grille mois par mois ${y}</summary><div class="scroll"><table class="t grid12"><thead><tr><th>Poste</th>${MC.map(c => `<th class="n">${c}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>${["rev", "fix", "var", "epa"].map(t => `<tr class="sec"><td colspan="14">${TYPES[t]}</td></tr>` + B.rows.filter(r => r.type === t).map(r => `<tr><td style="white-space:nowrap">${esc(r.nom)}</td>${r.m.map(v => `<td class="n">${v == null ? "" : Math.round(v).toLocaleString("fr-FR")}</td>`).join("")}<td class="n"><b>${Math.round(r.m.reduce((a, v) => a + (v || 0), 0)).toLocaleString("fr-FR")}</b></td></tr>`).join("")).join("")}
+   <tr class="sum"><td>Solde non affecté</td>${B.solde.map((v, k) => `<td class="n ${v < 0 ? "neg" : ""}">${B.filled[k] ? Math.round(v).toLocaleString("fr-FR") : ""}</td>`).join("")}<td class="n">${Math.round(B.solde.reduce((a, b) => a + b, 0)).toLocaleString("fr-FR")}</td></tr></tbody></table></div></details>`;
+  return `<div class="hd"><h1>Budget ${y}${j == null ? "" : " · " + MOIS[j]}</h1><div class="ctl"><select class="sel" id="byear" aria-label="Année">${ys.map(x => `<option${x === y ? " selected" : ""}>${x}</option>`).join("")}</select>
+   <button class="btn${UI.editPrev ? " p" : ""}" id="bedit">${UI.editPrev ? "Terminer" : "Modifier les prévus"}</button></div></div>
+  <div class="chips" role="group" aria-label="Période">${chips}</div>
+  <div class="kpis" style="margin-top:16px">
+   <div class="kpi"><small><span class="dot" style="background:var(--rev)"></span>Revenus</small><b>${eur(rv, 0)}</b><small>prévu ${eur(pr.rev * pfac, 0)}</small></div>
+   <div class="kpi"><small><span class="dot" style="background:var(--dep)"></span>Dépenses</small><b>${eur(dp, 0)}</b><small>prévu ${eur((pr.fix + pr.var) * pfac, 0)}</small></div>
+   <div class="kpi"><small><span class="dot" style="background:var(--epa)"></span>Épargne · ${rv ? pct(ep / rv) : "–"}</small><b>${eur(ep, 0)}</b><small>prévu ${eur(pr.epa * pfac, 0)}</small></div>
+   <div class="kpi"><small>Solde non affecté</small><b class="${so < 0 ? "neg" : ""}">${eur(so, 0)}</b><small>prévu ${eur(psol * pfac, 0)}</small></div>
+  </div>
+  ${UI.editPrev ? `<p class="banner" style="display:block">Prévus mensuels ${y}. Laisse Abonnements vide pour le calculer depuis tes abonnements actifs. Les totaux se mettent à jour en touchant Terminer. ${ys.includes(String(+y - 1)) ? `<button class="btn" id="bcopy">Reprendre les prévus de ${+y - 1}</button>` : ""}</p>` : ""}
+  <div class="scroll"><table class="t"><thead><tr><th>Poste</th><th class="n">Prévu/mois</th><th class="n">${j == null ? "Total " + y : "Réel"}</th><th class="n">Écart${j == null && nf ? ` (${nf} mois)` : ""}</th><th class="hide-s"></th></tr></thead><tbody>${rows}</tbody></table></div>
+  <p class="mut" style="font-size:14px">Écart positif = mieux que prévu. Quand un mois n'a encore aucune opération, les charges fixes reprennent leur prévu.</p>
+  ${grid}`;
+}
+
+/* ---------- views: opérations ---------- */
+function opFiltered() {
+  const f = UI.ops, q = f.q.trim().toUpperCase(), out = [];
+  S.ops.forEach((o, i) => {
+    if (f.m && !o.d.startsWith(f.m)) return;
+    if (!f.other && CLS[i] === C.AUTRE && f.p !== C.AUTRE) return;
+    if (f.p && CLS[i] !== f.p) return;
+    if (q && !(o.lib.toUpperCase().includes(q) || o.txt.toUpperCase().includes(q) || String(o.amt).includes(q.replace(",", ".")))) return;
+    out.push(i);
+  });
+  return out.sort((a, b) => S.ops[b].d.localeCompare(S.ops[a].d) || b - a);
+}
+function vOps() {
+  const f = UI.ops, list = opFiltered();
+  const nac = CLS.filter(p => p === C.A_CLASSER).length;
+  const months = [...new Set(S.ops.map(o => o.d.slice(0, 7)))].sort().reverse();
+  const yrs = [...new Set(months.map(m => m.slice(0, 4)))];
+  const inS = list.reduce((a, i) => a + (S.ops[i].amt > 0 ? S.ops[i].amt : 0), 0), outS = list.reduce((a, i) => a + (S.ops[i].amt < 0 ? S.ops[i].amt : 0), 0);
+  const typeOf = p => p === C.A_CLASSER ? "warn" : ptype(p);
+  const rows = list.slice(0, f.n).map(i => {
+    const o = S.ops[i], p = CLS[i], t = typeOf(p);
+    const dc = t === "rev" ? "var(--rev)" : t === "fix" || t === "var" ? "var(--dep)" : t === "epa" ? "var(--epa)" : t === "warn" ? "var(--neg)" : "var(--line)";
+    return `<button class="op" data-op="${i}"><span class="d">${dFR(o.d)}${o.d.slice(0, 4) !== thisMonth().slice(0, 4) ? "<br>" + o.d.slice(2, 4) : ""}</span><span class="l">${esc(o.lib || "(sans libellé)")}</span><span class="n a ${o.amt > 0 ? "pos" : ""}">${sgn(o.amt, 2)}</span><span class="c"><span class="dot" style="background:${dc};flex:none"></span><span class="pn">${esc(p)}${p === C.AUTRE ? " · " + esc(o.acc) : ""}</span>${o.forced ? '<span class="tag">manuel</span>' : ""}</span></button>`;
+  }).join("");
+  return `<div class="hd"><h1>Opérations</h1><div class="ctl"><label class="btn p filebtn">Importer un CSV<input type="file" id="csvf" accept=".csv,text/csv,text/plain"></label></div></div>
+  ${nac ? `<p class="banner"><span><b>${nac} opération${nac > 1 ? "s" : ""} à classer.</b> Touche une opération pour choisir son poste ou créer une règle.</span>${f.p !== C.A_CLASSER ? '<button class="btn" id="showac">Les afficher</button>' : ""}</p>` : ""}
+  <div class="filters">
+   <select class="sel" id="fm" aria-label="Période"><option value="">Toutes dates</option>${yrs.map(y => `<option value="${y}"${f.m === y ? " selected" : ""}>Année ${y}</option>`).join("")}${months.map(m => `<option value="${m}"${f.m === m ? " selected" : ""}>${mName(m)}</option>`).join("")}</select>
+   <select class="sel" id="fp" aria-label="Poste"><option value="">Tous postes</option><option value="${C.A_CLASSER}"${f.p === C.A_CLASSER ? " selected" : ""}>À classer (${nac})</option>${posteOpts(f.p)}<option value="${esc(C.AUTRE)}"${f.p === C.AUTRE ? " selected" : ""}>${esc(C.AUTRE)}</option></select>
+   <input class="in q" id="fq" type="search" placeholder="Rechercher un libellé, un montant…" value="${esc(f.q)}" aria-label="Recherche">
+   <label class="chk" style="margin:0;align-items:center"><input type="checkbox" id="fo"${f.other ? " checked" : ""}><span>Inclure les autres comptes</span></label>
+  </div>
+  <div class="sumline"><span><b style="color:var(--ink)">${list.length.toLocaleString("fr-FR")}</b> opérations</span><span>Entrées <b class="pos">${eur(inS)}</b></span><span>Sorties <b style="color:var(--ink)">${sgn(outS, 2)}</b></span>${f.m || f.p || f.q ? '<button class="btn" id="freset" style="min-height:32px;padding:0 10px">Effacer les filtres</button>' : ""}</div>
+  <div class="oplist">${rows || '<p class="empty">Aucune opération.</p>'}</div>
+  ${list.length > f.n ? `<div class="row" style="justify-content:center"><button class="btn" id="more">Afficher ${Math.min(80, list.length - f.n)} de plus (${(list.length - f.n).toLocaleString("fr-FR")} restantes)</button></div>` : ""}`;
+}
+function opDialog(i) {
+  const o = S.ops[i], other = CLS[i] === C.AUTRE, auto = autoOf(i);
+  const kw = o.lib.toUpperCase().trim();
+  modal(`<h2>${esc(o.lib || "(sans libellé)")}</h2><p class="mut" style="margin:0">${dFull(o.d)} · ${esc(o.acc)}</p>
+  <p style="font-size:30px;font-weight:800;margin:10px 0 0" class="n ${o.amt > 0 ? "pos" : ""}" align="left">${sgn(o.amt, 2)}</p>
+  ${other ? `<p class="banner">Compte non suivi : cette opération n'entre pas dans le budget (compte suivi : ${esc(S.settings.compte)}).</p>` : `
+  <label for="opp">Poste</label><select class="sel" id="opp" style="width:100%"><option value="">Automatique : ${esc(auto)}</option>${posteOpts(o.forced)}</select>
+  <h3>Créer une règle</h3><p class="mut" style="margin:0">Toutes les opérations dont le texte contient ce mot-clé iront dans le poste choisi. La dernière règle ajoutée est prioritaire.</p>
+  <label for="rkw">Mot-clé</label><input class="in" id="rkw" value="${esc(kw)}" autocapitalize="characters">
+  <label for="rpo">Poste</label><select class="sel" id="rpo" style="width:100%">${posteOpts(o.forced || (auto !== C.A_CLASSER ? auto : ""))}</select>
+  <p class="mut" id="rcount"></p><button class="btn" data-m="rule">Ajouter la règle</button>`}
+  <details style="margin-top:16px"><summary class="mut">Texte analysé par les règles</summary><code>${esc(o.txt)}</code></details>
+  <div class="foot"><button class="btn d" data-m="del">Supprimer l'opération</button><button class="btn p" data-m="close">Fermer</button></div>`,
+    async (a, el) => {
+      if (a === "close") closeModal();
+      else if (a === "change" && el.id === "opp") { if (el.value) o.forced = el.value; else delete o.forced; changed(true); toast("Poste mis à jour"); }
+      else if (a === "input" && el.id === "rkw") ruleCount();
+      else if (a === "rule") {
+        const k = $("#rkw").value.trim(), p = $("#rpo").value;
+        if (!k) return;
+        S.rules.push({ kw: k.toUpperCase(), poste: p }); closeModal(); changed(true); toast("Règle ajoutée");
+      } else if (a === "del") {
+        closeModal();
+        if (await ask("Supprimer cette opération ?", `${esc(o.lib)} du ${dFull(o.d)} (${sgn(o.amt, 2)}). Un nouvel import du même CSV la recréera.`, "Supprimer", true)) { S.ops.splice(i, 1); changed(true); toast("Opération supprimée"); }
+      }
+    });
+  if (!other) ruleCount();
+}
+function ruleCount() {
+  const k = ($("#rkw")?.value || "").trim().toUpperCase(); if (!$("#rcount")) return;
+  const c = C.up(S.settings.compte);
+  const n = k ? S.ops.filter(o => C.up(o.acc) === c && C.up(o.txt || o.lib).includes(k)).length : 0;
+  $("#rcount").textContent = k ? `${n} opération${n > 1 ? "s" : ""} du compte suivi contiennent « ${k} ».` : "";
+}
+async function onCSV(file) {
+  let text; try { text = await file.text(); } catch (e) { return toast("Fichier illisible"); }
+  const r = C.csvToOps(text, S.settings.compte);
+  if (!r.ops.length) return modal(`<h2>Aucune opération reconnue</h2><p>Le fichier doit être un export CSV de ta banque avec au minimum une date et un montant.</p><div class="foot"><button class="btn p" data-m="ok">OK</button></div>`, () => closeModal());
+  const d = C.dedupe(S.ops, r.ops), fr = d.fresh;
+  const cr = C.compileRules(S.rules), comp = C.up(S.settings.compte);
+  const nac = fr.filter(o => C.up(o.acc) === comp && C.posteAuto(o.txt, cr) === C.A_CLASSER).length;
+  const ds = fr.map(o => o.d).sort();
+  modal(`<h2>Import du relevé</h2><p class="mut" style="margin:0">${esc(file.name)}</p>
+  <div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:14px"><div class="kpi"><small>Nouvelles opérations</small><b>${fr.length.toLocaleString("fr-FR")}</b></div><div class="kpi"><small>Doublons ignorés</small><b>${d.dup.toLocaleString("fr-FR")}</b></div></div>
+  ${fr.length ? `<p>Du ${dFull(ds[0])} au ${dFull(ds[ds.length - 1])}. ${nac ? `<b>${nac}</b> resteront à classer.` : "Toutes sont reconnues par tes règles."}</p>` : "<p>Tout ce fichier est déjà importé.</p>"}
+  ${r.bad ? `<p class="mut">${r.bad} ligne(s) illisible(s) ignorée(s).</p>` : ""}
+  <div class="foot"><button class="btn" data-m="no">Annuler</button>${fr.length ? `<button class="btn p" data-m="go" autofocus>Importer ${fr.length.toLocaleString("fr-FR")} opération${fr.length > 1 ? "s" : ""}</button>` : ""}</div>`,
+    a => {
+      if (a === "no") closeModal();
+      if (a === "go") { S.ops.push(...fr); closeModal(); UI.ops = { m: "", p: nac ? C.A_CLASSER : "", q: "", other: false, n: 80 }; changed(true); saveNow().catch(() => { }); toast(`${fr.length} opération${fr.length > 1 ? "s" : ""} importée${fr.length > 1 ? "s" : ""}`); }
+    });
+}
+
+/* ---------- views: patrimoine ---------- */
+const relMonth = () => { const ms = C.releveMonths(S); return UI.rel || ms[ms.length - 1] || addM(thisMonth(), -1); };
+function pHead(m) {
+  const ms = C.releveMonths(S), P = C.patri(S, m), cur = C.patriSerie(S).find(x => x.m === m), prevM = ms.filter(x => x < m).pop();
+  const opts = [...new Set([...ms, m])].sort().reverse().map(x => `<option value="${x}"${x === m ? " selected" : ""}>${mName(x)}${S.releves[x] ? "" : " (nouveau)"}</option>`).join("");
+  return `<div class="hd"><h1>Patrimoine net : ${eur(P.net, 0)}</h1><div class="ctl"><select class="sel" id="pmonth" aria-label="Relevé">${opts}</select><input class="in" type="month" id="pnew" aria-label="Nouveau relevé" style="width:auto" title="Nouveau relevé"><button class="btn p" data-clstart="">Assistant de clôture</button></div></div>
+  <div class="kpis">
+   <div class="kpi"><small><span class="dot" style="background:var(--rev)"></span>Liquidités</small><b>${eur(P.liq, 0)}</b><small>${mName(m)}</small></div>
+   <div class="kpi"><small><span class="dot" style="background:var(--epa)"></span>Placements</small><b>${eur(P.pla, 0)}</b><small>dettes ${eur(P.det, 0)}</small></div>
+   <div class="kpi"><small>Patrimoine financier</small><b>${eur(P.fin, 0)}</b><small>hors biens</small></div>
+   <div class="kpi"><small>Épargne constatée</small><b class="${cur && cur.epargne < 0 ? "neg" : ""}">${cur && cur.epargne != null ? sgn(cur.epargne) : "–"}</b><small>${prevM ? "depuis " + MOIS[+prevM.slice(5, 7) - 1] : "premier relevé"}</small></div>
+  </div>`;
+}
+function pPea(m) {
+  const pea = C.peaSerie(S, "i5"), pm = pea.find(x => x.m === m) || {};
+  const peaRows = pea.filter(x => x.valo != null || x.vers != null).slice(-12).reverse().map(x => `<tr><td>${mName(x.m)}</td><td class="n">${eur(x.vers, 0)}</td><td class="n">${eur(x.valo, 0)}</td><td class="n ${x.pv > 0 ? "pos" : x.pv < 0 ? "neg" : ""}">${x.pv == null ? "–" : sgn(x.pv)}</td><td class="n">${pct(x.perf)}</td><td class="n hide-s">${x.bourse == null ? "–" : sgn(x.bourse)}</td></tr>`).join("");
+  return `<div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr));border-top:0;border-bottom:0"><div class="kpi"><small>Plus-value</small><b class="${pm.pv < 0 ? "neg" : ""}">${pm.pv == null ? "–" : sgn(pm.pv)}</b><small>${pct(pm.perf)} des versements</small></div><div class="kpi"><small>Effet bourse du mois</small><b>${pm.bourse == null ? "–" : sgn(pm.bourse)}</b><small>versé ce mois ${pm.versMois == null ? "–" : eur(pm.versMois, 0)}</small></div></div>
+  ${peaRows ? `<div class="scroll"><table class="t"><thead><tr><th>Mois</th><th class="n">Versé</th><th class="n">Valeur</th><th class="n">Plus-value</th><th class="n">Perf.</th><th class="n hide-s">Bourse</th></tr></thead><tbody>${peaRows}</tbody></table></div>` : ""}`;
+}
+function patriRefresh() {
+  const m = relMonth(), P = C.patri(S, m);
+  $("#phead").innerHTML = pHead(m); $("#peaout").innerHTML = pPea(m);
+  for (const c in CATS) { const e = document.getElementById("ct-" + c); if (e) e.textContent = eur(P[c], 0); }
+  const s = document.querySelector('svg[data-chart="patri"]'); if (s && s._draw) s._draw();
+}
+function vPatri() {
+  const ms = C.releveMonths(S), m = relMonth();
+  const v = S.releves[m] || {}, P = C.patri(S, m);
+  const form = ["liq", "pla", "bie", "det"].map(c => `<div class="cat"><span><span class="dot" style="background:${CCOL[c]}"></span>${CATS[c]}</span><span class="n" id="ct-${c}">${eur(P[c], 0)}</span></div>` + S.items.filter(it => it.cat === c).map(it => `<div class="fld"><label for="r-${it.id}">${esc(it.nom)}</label><input class="in" inputmode="decimal" id="r-${it.id}" data-rel="${it.id}" value="${v[it.id] == null ? "" : String(v[it.id]).replace(".", ",")}" placeholder="0"></div>`).join("")).join("");
+  const prevM = ms.filter(x => x < m).pop();
+  const objs = S.objectifs.map((o, k) => {
+    const p = o.cible ? Math.min(1, (o.deja || 0) / o.cible) : 0;
+    let mois = null; if (o.date) { const [yy, mm] = o.date.split("-").map(Number); const [ty, tm] = thisMonth().split("-").map(Number); mois = (yy - ty) * 12 + (mm - tm); }
+    const reste = Math.max(0, (o.cible || 0) - (o.deja || 0));
+    return `<div class="obj"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(o.nom)}</b><span class="n">${eur(o.deja || 0, 0)} / ${eur(o.cible || 0, 0)}</span></div><div class="gauge" style="height:8px"><span style="left:0;width:${p * 100}%;background:var(--epa)"></span></div>
+    <div class="mut" style="font-size:14px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>${o.date ? `Pour ${MOIS[+o.date.slice(5, 7) - 1]} ${o.date.slice(0, 4)}` : "Sans date"}${mois > 0 && reste ? ` · ${eur(reste / mois, 0)} par mois` : ""}</span><span><button class="btn" style="min-height:34px" data-oedit="${k}">Modifier</button></span></div></div>`;
+  }).join("");
+  return `<div id="phead">${pHead(m)}</div>
+  <div class="legend"><span><span class="dot" style="background:var(--rev)"></span>Liquidités</span><span><span class="dot" style="background:var(--epa)"></span>Placements</span><span><span class="dot" style="background:var(--bie)"></span>Biens</span><span>Chiffre au-dessus : patrimoine net</span></div>
+  <div class="fig" style="min-height:230px"><svg data-chart="patri" role="img" aria-label="Évolution du patrimoine par relevé"></svg></div>
+  ${ms.length < 2 ? '<p class="mut" style="font-size:14px">Saisis un relevé à chaque fin de mois pour voir l\'évolution et l\'épargne réellement constatée.</p>' : ""}
+  <div class="grid2">
+   <div class="blk"><h2>Relevé de ${mName(m)}</h2><div class="row" style="margin:0 0 4px">${prevM ? `<button class="btn" id="pcopy">Reprendre le relevé de ${MOIS[+prevM.slice(5, 7) - 1]}</button>` : ""}${S.releves[m] ? '<button class="btn d" id="pdel">Supprimer ce relevé</button>' : ""}</div><div class="form" style="grid-template-columns:minmax(0,1fr)">${form}</div>
+     <div class="row"><button class="btn" id="iadd">Ajouter une ligne</button></div></div>
+   <div>
+    <div class="blk"><h2>PEA</h2><p class="mut" style="margin:-6px 0 8px;font-size:14px">Les versements cumulés séparent ce que tu as versé de l'effet de la bourse.</p>
+     <div class="fld"><label for="peav">Versements cumulés fin ${MOIS[+m.slice(5, 7) - 1]}</label><input class="in" inputmode="decimal" id="peav" data-pea="${m}" value="${S.peaVers[m] == null ? "" : String(S.peaVers[m]).replace(".", ",")}" placeholder="0"></div>
+     <div id="peaout">${pPea(m)}</div></div>
+    <div class="blk"><h2>Objectifs</h2>${objs || '<p class="mut">Aucun objectif.</p>'}<div class="row"><button class="btn" data-oedit="-1">Ajouter un objectif</button></div></div>
+   </div>
+  </div>`;
+}
+function objDialog(k) {
+  const o = k >= 0 ? S.objectifs[k] : { nom: "", cible: "", deja: "", date: "" };
+  modal(`<h2>${k >= 0 ? "Modifier l'objectif" : "Nouvel objectif"}</h2>
+  <label for="onom">Nom</label><input class="in" id="onom" value="${esc(o.nom)}" placeholder="Apport appartement" autofocus>
+  <label for="ocib">Montant visé</label><input class="in" id="ocib" inputmode="decimal" value="${o.cible === "" ? "" : esc(String(o.cible).replace(".", ","))}">
+  <label for="odej">Déjà mis de côté</label><input class="in" id="odej" inputmode="decimal" value="${o.deja === "" ? "" : esc(String(o.deja).replace(".", ","))}">
+  <label for="odat">Pour quand</label><input class="in" id="odat" type="month" value="${esc(o.date || "")}">
+  <div class="foot">${k >= 0 ? '<button class="btn d" data-m="del">Supprimer</button>' : ""}<button class="btn" data-m="no">Annuler</button><button class="btn p" data-m="ok">Enregistrer</button></div>`, a => {
+    if (a === "no") closeModal();
+    if (a === "del") { S.objectifs.splice(k, 1); closeModal(); changed(); }
+    if (a === "ok") { const n = { nom: $("#onom").value.trim() || "Objectif", cible: num($("#ocib").value) || 0, deja: num($("#odej").value) || 0, date: $("#odat").value }; if (k >= 0) S.objectifs[k] = n; else S.objectifs.push(n); closeModal(); changed(); }
+  });
+}
+
+/* ---------- views: réglages ---------- */
+function vReglages() {
+  const accs = [...new Set([S.settings.compte, ...S.ops.map(o => o.acc)])];
+  const comp = C.up(S.settings.compte), q = UI.rq.trim().toUpperCase();
+  const tracked = S.ops.filter(o => C.up(o.acc) === comp).map(o => C.up(o.txt || o.lib));
+  const rules = S.rules.map((r, i) => ({ r, i })).filter(x => !q || C.up(x.r.kw).includes(q) || C.up(x.r.poste).includes(q)).reverse();
+  const rrows = rules.map(({ r, i }) => { const n = tracked.reduce((a, t) => a + (t.includes(C.up(r.kw)) ? 1 : 0), 0); return `<tr><td class="mut n">${i + 1}</td><td><b>${esc(r.kw)}</b></td><td>${esc(r.poste)}</td><td class="n">${n}</td><td class="n"><button class="btn" style="min-height:36px;padding:0 10px" data-rdel="${i}" aria-label="Supprimer la règle ${esc(r.kw)}">Suppr.</button></td></tr>`; }).join("");
+  const abos = S.abos.map((a, i) => `<tr><td><input class="in" data-abo="${i}" data-f="nom" value="${esc(a.nom)}" aria-label="Nom" style="min-width:8em"></td><td><input class="in" data-abo="${i}" data-f="prix" inputmode="decimal" value="${String(a.prix ?? "").replace(".", ",")}" style="width:6em;text-align:right" aria-label="Prix"></td><td><select class="sel" data-abo="${i}" data-f="freq" aria-label="Fréquence">${FREQS.map(f => `<option${f === a.freq ? " selected" : ""}>${f}</option>`).join("")}</select></td><td><input class="in" type="date" data-abo="${i}" data-f="echeance" value="${esc(a.echeance || "")}" aria-label="Échéance" style="width:auto"></td><td style="text-align:center"><input type="checkbox" data-abo="${i}" data-f="actif"${a.actif ? " checked" : ""} aria-label="Actif" style="width:20px;height:20px"></td><td><button class="btn" style="min-height:36px;padding:0 10px" data-adel="${i}">Suppr.</button></td></tr>`).join("");
+  return `<div class="hd"><h1>Réglages</h1></div>
+  <div class="grid2" style="margin-top:0">
+   <div>
+    <div class="blk"><h2>Règles de classement</h2><p class="mut" style="margin:-6px 0 10px;font-size:14px">Une opération va dans le poste de la dernière règle dont le mot-clé apparaît dans son texte. Les plus récentes sont en haut.</p>
+     <div class="form" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:center"><input class="in" id="nkw" placeholder="Mot-clé (ex. LIDL)" autocapitalize="characters" aria-label="Nouveau mot-clé"><select class="sel" id="npo" aria-label="Poste">${posteOpts("")}</select><button class="btn p" id="radd">Ajouter</button></div>
+     <input class="in" type="search" id="rq" placeholder="Filtrer les ${S.rules.length} règles" value="${esc(UI.rq)}" style="margin-top:10px" aria-label="Filtrer les règles">
+     <div class="scroll" style="max-height:520px;overflow-y:auto;margin-top:6px"><table class="t"><thead><tr><th class="n">#</th><th>Mot-clé</th><th>Poste</th><th class="n">Opér.</th><th></th></tr></thead><tbody>${rrows}</tbody></table></div></div>
+    <div class="blk"><h2>Abonnements</h2><p class="mut" style="margin:-6px 0 10px;font-size:14px"><span id="abotot">${eur(C.aboMensuel(S.abos))}</span> par mois en équivalent mensuel. Ce total sert de prévu pour le poste Abonnements.</p>
+     <div class="scroll"><table class="t"><thead><tr><th>Nom</th><th class="n">Prix</th><th>Fréquence</th><th>Échéance</th><th>Actif</th><th></th></tr></thead><tbody>${abos}</tbody></table></div>
+     <div class="row"><button class="btn" id="aadd">Ajouter un abonnement</button></div></div>
+   </div>
+   <div>
+    <div class="blk"><h2>Compte et seuil</h2>
+     <div class="fld" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><label for="scomp">Compte suivi par le budget</label><select class="sel" id="scomp" style="width:100%">${accs.map(a => `<option${a === S.settings.compte ? " selected" : ""}>${esc(a)}</option>`).join("")}</select></div>
+     <div class="fld"><label for="sseuil">Mouvement d'épargne au-delà duquel c'est « hors budget »</label><input class="in" id="sseuil" inputmode="decimal" value="${S.settings.seuil}"></div></div>
+    <div class="blk"><h2>Sécurité</h2>
+     <p style="margin:0 0 10px">Données chiffrées dans ce navigateur (AES-256-GCM, clé dérivée par PBKDF2). Supabase ne reçoit que du texte chiffré, accessible seulement avec ton compte.${REMEMBER ? " La clé est mémorisée sur cet appareil." : " Verrouillage automatique après 15 minutes sans activité."}</p>
+     <div class="row"><button class="btn" id="block">Verrouiller</button>${REMEMBER ? '<button class="btn" id="bforget">Oublier la clé sur cet appareil</button>' : '<button class="btn" id="bremember">Mémoriser sur cet appareil</button>'}<button class="btn" id="bnewkey">Changer de clé</button><button class="btn" id="blogout">Se déconnecter</button></div>
+     <p class="mut" style="font-size:14px">Compte : ${esc(user && user.email || "")}</p></div>
+    <div class="blk"><h2>Sauvegarde</h2><p class="mut" style="margin:-6px 0 10px;font-size:14px">Le fichier exporté n'est pas chiffré : garde-le en lieu sûr, il sert à recréer le coffre en cas de clé perdue.</p>
+     <div class="row"><button class="btn" id="bexp">Exporter la sauvegarde (.json)</button><button class="btn" id="bexcel">Exporter pour l'Excel (.csv)</button><button class="btn" id="bexpcsv">Opérations pour un tableur (.csv)</button></div>
+     <p class="mut" style="font-size:14px">Le fichier « pour l'Excel » a le format N26 : la macro ImporterCSV de ton classeur le lit et ignore les opérations déjà présentes.</p>
+     <div class="row"><button class="btn" id="bhist">Versions précédentes</button><label class="btn filebtn">Restaurer une sauvegarde<input type="file" id="bimp" accept=".json,application/json"></label></div>
+     <p class="mut" style="font-size:14px">${S.ops.length.toLocaleString("fr-FR")} opérations · ${S.rules.length} règles · ${C.releveMonths(S).length} relevé(s)${lastSaved ? " · enregistré le " + new Date(lastSaved).toLocaleString("fr-FR") : ""}</p></div>
+   </div>
+  </div>`;
+}
+function keyDialog() {
+  let nk = VAULT.genKey(50);
+  const draw = () => modal(`<h2>Nouvelle clé</h2><p>Les données seront rechiffrées avec cette clé. L'ancienne ne fonctionnera plus, sur aucun appareil.</p>
+   <div class="keybox">${esc(nk.match(/.{1,10}/g).join(" "))}</div>
+   <div class="row"><button class="btn" data-m="copy">Copier</button><button class="btn" data-m="regen">Autre clé</button></div>
+   <label class="chk"><input type="checkbox" id="nkok"><span>J'ai rangé la nouvelle clé en lieu sûr.</span></label>
+   <div class="foot"><button class="btn" data-m="no">Annuler</button><button class="btn p" data-m="ok" id="nkgo" disabled>Rechiffrer</button></div>`, async (a, el) => {
+    if (a === "no") closeModal();
+    if (a === "regen") { nk = VAULT.genKey(50); draw(); }
+    if (a === "copy") copyKey(nk);
+    if (a === "change" && el.id === "nkok") $("#nkgo").disabled = !el.checked;
+    if (a === "ok") {
+      el.disabled = true; el.innerHTML = '<span class="spin"></span>Chiffrement…';
+      try {
+        const salt = VAULT.newSalt(), key = await VAULT.derive(nk, salt, VAULT.IT);
+        const old = { KEY, SALT, IT }; KEY = key; SALT = salt; IT = VAULT.IT; dirty = true; ver++;
+        try { await saveNow(); } catch (e) { KEY = old.KEY; SALT = old.SALT; IT = old.IT; throw e; }
+        if (REMEMBER) await IDB.set(idbName(), { salt, key });
+        closeModal(); toast("Clé changée"); render();
+      } catch (e) { el.disabled = false; el.textContent = "Rechiffrer"; toast("Échec, la clé n'a pas changé"); }
+    }
+  });
+  draw();
+}
+function copyKey(k) {
+  const done = () => toast("Clé copiée");
+  try { navigator.clipboard.writeText(k).then(done, () => toast("Copie refusée : sélectionne la clé et copie-la")); } catch (e) { toast("Sélectionne la clé et copie-la"); }
+}
+async function saveFile(filename, data, type) {
+  const blob = new Blob([data], { type: type || "application/octet-stream" });
+  try {
+    const file = new File([blob], filename, { type: blob.type });
+    if (TOUCH && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+  } catch (e) { if (e && e.name === "AbortError") return; }
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+async function historyDialog() {
+  modal(`<h2>Versions précédentes</h2><p class="mut"><span class="spin"></span>Chargement…</p>`, a => { if (a === "close") closeModal(); });
+  const { data, error } = await sb.from("vault_history").select("id,rev,saved_at,meta").eq("user_id", user.id).order("id", { ascending: false }).limit(60);
+  if (error) return modal(`<h2>Versions précédentes</h2><p>Historique indisponible. Vérifie que le script SQL complet a été exécuté dans Supabase.</p><div class="foot"><button class="btn p" data-m="close">Fermer</button></div>`, () => closeModal());
+  const rows = (data || []).map(h => { const old = h.meta && h.meta.salt !== SALT; return `<div class="rec"><span>${esc(new Date(h.saved_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }))}${old ? ' <span class="mut">(ancienne clé)</span>' : ""}</span><button class="btn" style="min-height:36px" data-m="r:${+h.id}"${old ? " disabled" : ""}>Restaurer</button></div>`; }).join("");
+  modal(`<h2>Versions précédentes</h2><p class="mut" style="margin:0 0 8px">Une copie est gardée au plus toutes les 6 heures, sur les 60 dernières.</p>${rows || "<p class=\"mut\">Aucune version pour l'instant.</p>"}<div class="foot"><button class="btn p" data-m="close">Fermer</button></div>`, async a => {
+    if (a === "close") return closeModal();
+    if (!a.startsWith("r:")) return;
+    const r = await sb.from("vault_history").select("meta,ct,saved_at").eq("id", +a.slice(2)).maybeSingle();
+    if (r.error || !r.data) return toast("Lecture impossible");
+    let d; try { d = await VAULT.open(KEY, r.data.meta.iv, r.data.meta.z, r.data.ct); } catch (e) { return toast("Cette version est chiffrée avec une autre clé."); }
+    closeModal();
+    if (await ask("Restaurer cette version ?", `Version du ${esc(new Date(r.data.saved_at).toLocaleString("fr-FR"))} : ${esc(dataInfo(d))}. L'état actuel sera remplacé, il restera dans l'historique.`, "Restaurer", true)) { S = normalize(d); changed(true); saveNow().catch(() => { }); toast("Version restaurée"); }
+  });
+}
+
+const csvCell = v => { const s = String(v ?? ""); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+
+/* ---------- assistant de clôture du mois ---------- */
+const PEA_ID = "i5";
+const STEPS = [["releve", "Relevé bancaire"], ["classer", "Opérations à classer"], ["soldes", "Soldes des comptes"], ["pea", "PEA"], ["autres", "Autres lignes"], ["recap", "Récapitulatif"]];
+const fmtIn = v => v == null ? "" : String(C.r2(v)).replace(".", ",");
+const prevRel = m => { const ms = C.releveMonths(S).filter(x => x < m); return ms.length ? ms[ms.length - 1] : null; };
+const relVal = (m, id) => { const v = (S.releves[m] || {})[id]; return v == null || v === "" ? null : Number(v); };
+const lastDay = m => { const d = new Date(+m.slice(0, 4), +m.slice(5, 7), 0); return d.getDate() + " " + MOIS[d.getMonth()]; };
+function clMonthDefault() { const lm = addM(thisMonth(), -1); return (S.clotures || {})[lm] ? thisMonth() : lm; }
+function clSteps() { return STEPS.filter(s => s[0] !== "pea" || S.items.some(it => it.id === PEA_ID)); }
+function startCloture(m) { UI.cl = { m: m || clMonthDefault(), step: 0, i: 0, skip: [] }; go("cloture"); }
+function askedItems(m) {
+  const pm = prevRel(m);
+  return S.items.filter(it => it.id !== PEA_ID && (it.ask === true || (it.ask !== false && (it.cat === "liq" || it.cat === "pla") && (relVal(pm || m, it.id) || 0) !== 0)));
+}
+const keypad = () => `<div class="kp" role="group" aria-label="Pavé numérique">${["7", "8", "9", "⌫", "4", "5", "6", "+", "1", "2", "3", "−", "C", "0", ",", "="].map(k => `<button type="button" data-kp="${k}" aria-label="${k === "⌫" ? "Effacer" : k === "C" ? "Tout effacer" : k}">${k}</button>`).join("")}</div>`;
+const kin = (id, val, label) => `<input class="in big kpf" id="${id}" inputmode="${TOUCH ? "none" : "decimal"}" autocomplete="off" spellcheck="false" value="${esc(fmtIn(val))}" aria-label="${esc(label)}">`;
+function clFoot(next, extra) {
+  return `<div class="wzfoot"><button class="btn" data-clnav="-1"${UI.cl.step === 0 && !UI.cl.i ? " disabled" : ""}>Retour</button><span class="row" style="margin:0">${extra || ""}${next || '<button class="btn p" data-clnav="1">Suivant</button>'}</span></div>`;
+}
+function vCloture() {
+  if (!UI.cl) UI.cl = { m: clMonthDefault(), step: 0, i: 0, skip: [] };
+  const cl = UI.cl, m = cl.m, steps = clSteps(); cl.step = Math.max(0, Math.min(cl.step, steps.length - 1));
+  const st = steps[cl.step][0], mn = MOIS[+m.slice(5, 7) - 1], comp = C.up(S.settings.compte), pm = prevRel(m);
+  const months = []; for (let k = 6; k >= 0; k--) months.push(addM(thisMonth(), -k));
+  if (!months.includes(m)) months.unshift(m);
+  const opts = months.reverse().map(x => `<option value="${x}"${x === m ? " selected" : ""}>${mName(x)}${(S.clotures || {})[x] ? " ✓" : ""}</option>`).join("");
+  let body = "";
+  if (st === "releve") {
+    const n = S.ops.filter(o => o.d.startsWith(m) && C.up(o.acc) === comp).length;
+    const last = S.ops.reduce((a, o) => o.d > a ? o.d : a, "");
+    body = `<h2>Importe ton relevé N26</h2><p>Exporte depuis N26 le CSV qui couvre ${mn} jusqu'au ${lastDay(m)}, puis dépose-le ici. Les opérations déjà présentes sont ignorées.</p>
+    <div class="card"><div class="rec"><span>Opérations de ${mn} déjà importées</span><b class="n">${n}</b></div><div class="rec" style="border:0"><span>Dernière opération connue</span><b class="n">${last ? dFull(last) : "–"}</b></div>
+    <div class="row"><label class="btn p filebtn">Importer le CSV<input type="file" id="csvf" accept=".csv,text/csv,text/plain"></label></div></div>${clFoot()}`;
+  } else if (st === "classer") {
+    const list = S.ops.map((o, i) => i).filter(i => CLS[i] === C.A_CLASSER && S.ops[i].d.startsWith(m) && !cl.skip.includes(i));
+    if (!list.length) {
+      const sk = cl.skip.filter(i => CLS[i] === C.A_CLASSER).length;
+      body = `<h2>Tout est classé</h2><div class="todo">${ICON.ok}<div>Les opérations de ${mn} ont toutes un poste.${sk ? ` ${sk} passée${sk > 1 ? "s" : ""} reste${sk > 1 ? "nt" : ""} à classer plus tard.` : ""}</div></div>${clFoot()}`;
+    } else {
+      const i = list[0], o = S.ops[i], freq = {};
+      S.ops.forEach((x, k) => { const p = CLS[k]; if (p && p !== C.A_CLASSER && p !== C.AUTRE && (x.amt > 0) === (o.amt > 0)) freq[p] = (freq[p] || 0) + 1; });
+      const top = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 8).map(x => x[0]);
+      body = `<h2>${list.length} opération${list.length > 1 ? "s" : ""} à classer</h2>
+      <div class="card"><div class="mut">${dFull(o.d)}</div><div style="font-size:20px;font-weight:700;margin-top:2px;overflow-wrap:anywhere">${esc(o.lib || "(sans libellé)")}</div><div class="big ${o.amt > 0 ? "pos" : ""}" style="text-align:left;min-height:0;margin-top:4px">${sgn(o.amt, 2)}</div>
+      <details><summary class="mut" style="font-size:14px">Texte complet</summary><code>${esc(o.txt)}</code></details></div>
+      <p style="margin:18px 0 0;font-weight:700">Dans quel poste ?</p>
+      <div class="pchips">${top.map(p => `<button data-clpick="${esc(p)}" data-cli="${i}">${esc(p)}</button>`).join("")}</div>
+      <select class="sel" id="clother" data-cli="${i}" style="width:100%;margin-top:10px" aria-label="Autre poste"><option value="">Autre poste…</option>${posteOpts("")}</select>
+      <label class="chk"><input type="checkbox" id="clrule" checked><span>Créer une règle pour classer automatiquement les prochaines</span></label>
+      <label for="clkw" class="mut" style="display:block;font-size:14px;margin:8px 0 4px">Mot-clé de la règle</label><input class="in" id="clkw" value="${esc(o.lib.toUpperCase().trim())}" autocapitalize="characters">
+      ${clFoot('<button class="btn p" data-clnav="1">Suivant</button>', `<button class="btn" data-clskip="${i}">Passer</button>`)}`;
+    }
+  } else if (st === "soldes") {
+    const items = askedItems(m);
+    if (!items.length) body = `<h2>Aucun compte à mettre à jour</h2><p class="mut">Coche « chaque mois » sur une ligne à l'étape Autres lignes pour qu'elle soit demandée ici.</p>${clFoot()}`;
+    else {
+      cl.i = Math.min(cl.i, items.length - 1);
+      const it = items[cl.i], prev = pm ? relVal(pm, it.id) : null, cur = relVal(m, it.id);
+      body = `<h2>${esc(it.nom)}</h2><p class="mut" style="margin:6px 0 0">Solde au ${lastDay(m)} · ${cl.i + 1} sur ${items.length}</p>
+      <div class="card"><div class="rec" style="border:0;padding-top:0"><span class="mut">${pm ? "Fin " + MOIS[+pm.slice(5, 7) - 1] : "Dernier relevé"}</span><b class="n">${prev == null ? "–" : eur(prev)}</b></div>
+      ${kin("kv", cur != null ? cur : prev, "Solde " + it.nom)}<div class="live" id="kvlive" data-prev="${prev == null ? "" : prev}"></div>${keypad()}
+      <p class="mut" style="font-size:13px;margin:10px 0 0">Tu peux taper un calcul : 23 104 + 150.</p></div>
+      ${clFoot(`<button class="btn p" data-clset="${it.id}">Valider</button>`, `<button class="btn" data-clsame="${it.id}">Inchangé</button>`)}`;
+    }
+  } else if (st === "pea") {
+    const prevVal = pm ? relVal(pm, PEA_ID) : null, cur = relVal(m, PEA_ID);
+    const pk = Object.keys(S.peaVers || {}).filter(x => x < m && S.peaVers[x] != null).sort().pop(), prevCum = pk ? Number(S.peaVers[pk]) : null;
+    const curCum = S.peaVers[m] != null ? Number(S.peaVers[m]) : null, first = prevCum == null;
+    const vers = first ? curCum : (curCum != null ? C.r2(curCum - prevCum) : 0);
+    body = `<h2>PEA</h2><p class="mut" style="margin:6px 0 0">Recopie la valeur affichée dans l'appli BoursoBank.</p>
+    <div class="card"><label for="pv1" style="font-weight:700">Valeur totale (titres + espèces)</label><div class="mut" style="font-size:14px">${prevVal != null ? "Fin " + MOIS[+pm.slice(5, 7) - 1] + " : " + eur(prevVal) : ""}</div>${kin("pv1", cur != null ? cur : prevVal, "Valeur totale du PEA")}
+    <label for="pv2" style="font-weight:700;display:block;margin-top:14px">${first ? "Total versé depuis l'ouverture" : "Versé ce mois-ci"}</label><div class="mut" style="font-size:14px">${first ? "À peu près le prix de revient des titres plus les espèces, si tu n'as rien vendu." : "Total versé fin " + MOIS[+pk.slice(5, 7) - 1] + " : " + eur(prevCum)}</div>${kin("pv2", vers, first ? "Total versé" : "Versé ce mois")}
+    <div class="live" id="pealive" data-cum="${first ? "" : prevCum}"></div>${keypad()}</div>
+    ${clFoot('<button class="btn p" data-clpea="1">Valider</button>')}`;
+  } else if (st === "autres") {
+    const asked = new Set(askedItems(m).map(it => it.id));
+    const rows = ["liq", "pla", "bie", "det"].map(c => {
+      const its = S.items.filter(it => it.cat === c && it.id !== PEA_ID && !asked.has(it.id)); if (!its.length) return "";
+      return `<div class="cat"><span><span class="dot" style="background:${CCOL[c]}"></span>${CATS[c]}</span></div>` + its.map(it => { const v = relVal(m, it.id), p = pm ? relVal(pm, it.id) : null; return `<div class="fld"><label for="ao-${it.id}">${esc(it.nom)}<br><span class="mut" style="font-size:13px"><input type="checkbox" data-ask="${it.id}" style="width:16px;height:16px;vertical-align:-2px"${it.ask === true ? " checked" : ""}> à demander chaque mois</span></label><input class="in" inputmode="decimal" id="ao-${it.id}" data-ao="${it.id}" value="${esc(fmtIn(v != null ? v : p))}" placeholder="0"></div>`; }).join("");
+    }).join("");
+    body = `<h2>Autres lignes</h2><p class="mut" style="margin:6px 0 0">Reprises du relevé précédent : corrige seulement ce qui a changé.</p><div class="card" style="padding-top:4px">${rows || '<p class="mut">Rien d\'autre.</p>'}</div>${clFoot('<button class="btn p" data-clautres="1">Valider</button>')}`;
+  } else {
+    const y = m.slice(0, 4), j = +m.slice(5, 7) - 1, B = bud(y), has = B.nops[j] > 0;
+    const P = C.patri(S, m), ser = C.patriSerie(S), cur = ser.find(x => x.m === m), PP = pm ? C.patri(S, pm) : null;
+    const pea = C.peaSerie(S, PEA_ID).find(x => x.m === m) || {};
+    const nac = S.ops.reduce((n, o, i) => n + (CLS[i] === C.A_CLASSER && o.d.startsWith(m) ? 1 : 0), 0);
+    const row = (l, v, cls) => `<div class="rec"><span>${l}</span><b class="n ${cls || ""}">${v}</b></div>`;
+    body = `<h2>Ton mois de ${mn}</h2>
+    <div class="card"><h3 style="margin:0 0 4px">Budget</h3>${has ? row("Revenus", eur(B.tot.rev[j])) + row("Dépenses", eur(B.dep[j])) + row(`Épargne${B.tot.rev[j] ? " (" + pct(B.tot.epa[j] / B.tot.rev[j]) + ")" : ""}`, eur(B.tot.epa[j])) + row("Solde non affecté", eur(B.solde[j]), B.solde[j] < 0 ? "neg" : "") : '<p class="mut">Aucune opération importée pour ce mois.</p>'}
+    <h3 style="margin:18px 0 4px">Patrimoine</h3>${row("Patrimoine net", eur(P.net, 0) + (PP ? ` <span class="${P.net - PP.net < 0 ? "neg" : "pos"}" style="font-weight:600">${sgn(P.net - PP.net)}</span>` : ""))}${row("Patrimoine financier", eur(P.fin, 0))}${row("Épargne constatée", cur && cur.epargne != null ? sgn(cur.epargne) : "–", cur && cur.epargne < 0 ? "neg" : "")}
+    ${pea.valo != null ? `<h3 style="margin:18px 0 4px">PEA</h3>${row("Valeur", eur(pea.valo))}${row("Versé au total", eur(pea.vers))}${row("Plus-value", pea.pv == null ? "–" : sgn(pea.pv, 2) + " · " + pct(pea.perf), pea.pv < 0 ? "neg" : "pos")}` : ""}</div>
+    ${nac ? `<div class="todo">${ICON.warn}<div>${nac} opération${nac > 1 ? "s" : ""} encore à classer en ${mn}. <button class="btn" data-clgo="classer" style="min-height:36px">Les classer</button></div></div>` : ""}
+    ${clFoot(`<button class="btn p" data-cldone="1">Clôturer ${mn}</button>`)}`;
+  }
+  return `<div class="wz"><div class="hd" style="margin-bottom:0"><h1 style="font-size:clamp(26px,5vw,36px)">Clôture de ${esc(mName(m).toLowerCase())}</h1><div class="ctl"><select class="sel" id="clm" aria-label="Mois à clôturer">${opts}</select><button class="btn" data-clquit="1">Quitter</button></div></div>
+  <div class="steps">${steps.map((s, k) => `<i class="${k <= cl.step ? "on" : ""}"></i>`).join("")}</div><div class="stepname">Étape ${cl.step + 1} sur ${steps.length} : ${steps[cl.step][1]}</div>${body}</div>`;
+}
+function clLive() {
+  const k = $("#kvlive");
+  if (k) { const v = C.evalExpr($("#kv").value), p = k.dataset.prev === "" ? null : Number(k.dataset.prev); k.textContent = $("#kv").value.trim() === "" ? "" : v == null ? "Montant non reconnu" : "= " + eur(v) + (p != null ? "  ·  " + sgn(v - p, 2) + " sur le mois" : ""); }
+  const pl = $("#pealive");
+  if (pl) { const v = C.evalExpr($("#pv1").value), x = C.evalExpr($("#pv2").value), cum = pl.dataset.cum === "" ? x : (x == null ? null : Number(pl.dataset.cum) + x); pl.textContent = v != null && cum != null ? `Versé au total ${eur(cum)}  ·  plus-value ${sgn(v - cum, 2)}${cum ? " (" + pct((v - cum) / cum) + ")" : ""}` : ""; }
+}
+function clAfterRender() {
+  if (route() !== "cloture") return;
+  clLive();
+  const f = $("#kv") || $("#pv1");
+  if (f) { UI.kpT = f.id; if (!TOUCH) { f.focus(); f.select(); } }
+}
+function clNext() { UI.cl.step++; UI.cl.i = 0; render(); window.scrollTo(0, 0); }
+function clPick(i, poste) {
+  const o = S.ops[i], rule = $("#clrule")?.checked, kw = ($("#clkw")?.value || "").trim().toUpperCase();
+  if (rule && kw) { S.rules.push({ kw, poste }); if (!C.up(o.txt || o.lib).includes(kw)) o.forced = poste; }
+  else o.forced = poste;
+  changed(true); toast(rule && kw ? `Règle ajoutée : ${kw}` : "Opération classée");
+}
+function clKey(k) {
+  const el = document.getElementById(UI.kpT || "kv"); if (!el) return;
+  let v = el.value;
+  if (k === "⌫") v = v.slice(0, -1);
+  else if (k === "C") v = "";
+  else if (k === "=") { const r = C.evalExpr(v); if (r != null) v = fmtIn(r); }
+  else if (k === "−") v += " − ";
+  else if (k === "+") v += " + ";
+  else v += k;
+  el.value = v; clLive();
+}
+function clSet(id, v, keep) {
+  const m = UI.cl.m; S.releves[m] = S.releves[m] || {};
+  if (v != null) S.releves[m][id] = v; else if (!keep) delete S.releves[m][id];
+  BC = {}; markDirty();
+  const n = askedItems(m).length;
+  if (UI.cl.i + 1 < n) { UI.cl.i++; render(); } else clNext();
+}
+
+/* ---------- events ---------- */
+$("#gate").addEventListener("click", e => {
+  const id = e.target.closest("button")?.id;
+  if (id === "kcopy") copyKey(setupKey);
+  if (id === "kregen") { setupKey = VAULT.genKey(50); $("#keybox").textContent = setupKey.match(/.{1,10}/g).join(" "); }
+  if (id === "screate") createVault();
+  if (id === "lswitch") gateLogin(null, e.target.closest("button").dataset.to === "signup");
+  if (id === "ulogout") logout();
+  if (id === "uremb") tryRemembered();
+  if (id === "ushow") { const k = $("#ukey"); k.type = k.type === "password" ? "text" : "password"; e.target.textContent = k.type === "password" ? "Afficher" : "Masquer"; }
+  if (id === "ureset") ask("Recréer le coffre ?", "Le coffre actuel ne pourra plus être lu. Utilise ceci seulement si ta clé est perdue et que tu as une sauvegarde.", "Recréer", true).then(ok => { if (ok) { setupKey = ""; setupData = null; gateSetup(true); } });
+});
+$("#gate").addEventListener("submit", e => { e.preventDefault(); if (e.target.id === "lform") doLogin(!!$("#lgo").dataset.signup); else doUnlock($("#ukey").value, $("#urem").checked); });
+$("#gate").addEventListener("change", async e => {
+  const t = e.target;
+  if (t.id === "sfile" && t.files[0]) {
+    try { const d = JSON.parse(await t.files[0].text()); if (!looksLike(d)) throw 0; setupData = d; $("#sinfo").textContent = dataInfo(d); $("#sempty").checked = false; }
+    catch (er) { setupData = null; $("#sinfo").textContent = "Ce fichier n'est pas une sauvegarde valide."; }
+  }
+  if (t.id === "sempty" && t.checked) { setupData = null; $("#sinfo").textContent = "Aucun fichier choisi."; const f = $("#sfile"); if (f) f.value = ""; }
+  setupReady();
+});
+$("#lockB").addEventListener("click", () => lock());
+$("#modal").addEventListener("click", e => { if (e.target.id === "modal") return closeModal(); const b = e.target.closest("[data-m]"); if (b && MH) MH(b.dataset.m, b); });
+$("#modal").addEventListener("change", e => MH && MH("change", e.target));
+$("#modal").addEventListener("input", e => MH && MH("input", e.target));
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#modal").hidden) closeModal(); bumpIdle(); });
+document.addEventListener("pointerdown", bumpIdle, { passive: true });
+$("#banner").addEventListener("click", async e => {
+  if (e.target.id === "cfLoad") { try { const d = await readVault(KEY); S = normalize(d); baseRev = remoteMeta.rev; dirty = false; conflict = false; $("#banner").innerHTML = ""; recompute(); render(); status("saved"); } catch (er) { toast("Chargement impossible"); } }
+  if (e.target.id === "cfKeep") { conflict = false; baseRev = remoteMeta.rev; $("#banner").innerHTML = ""; dirty = true; saveNow().catch(() => { }); }
+});
+$("#app").addEventListener("click", async e => {
+  const b = e.target.closest("button,a,[data-pick]"); if (!b) return;
+  const d = b.dataset;
+  if (d.pick != null) { const s = b.closest("svg"); UI.month = s.dataset.y + "-" + pad(+d.pick + 1); return render(); }
+  if (d.go) return go(d.go);
+  if (d.mnav) { const m = addM(UI.month || defMonth(), +d.mnav); UI.month = m; return render(); }
+  if (d.filter != null) { e.preventDefault(); UI.ops = { m: d.fm || "", p: d.filter, q: "", other: d.filter === C.AUTRE, n: 80 }; return go("operations"); }
+  if (d.rel) { e.preventDefault(); UI.rel = d.rel; return go("patrimoine"); }
+  if (d.bm != null) { UI.bm = d.bm === "" ? null : +d.bm; return render(); }
+  if (d.op != null) return opDialog(+d.op);
+  if (d.oedit != null) return objDialog(+d.oedit);
+  if (d.rdel != null) { const r = S.rules[+d.rdel]; if (await ask("Supprimer la règle ?", `« ${esc(r.kw)} » → ${esc(r.poste)}`, "Supprimer", true)) { S.rules.splice(+d.rdel, 1); changed(true); } return; }
+  if (d.adel != null) { S.abos.splice(+d.adel, 1); return changed(); }
+  if (d.clstart != null) return startCloture(d.clstart || undefined);
+  if (d.clquit) { UI.cl = null; return go("accueil"); }
+  if (d.kp) return clKey(d.kp);
+  if (d.clnav) { const cl = UI.cl, st = clSteps()[cl.step][0]; if (+d.clnav < 0 && st === "soldes" && cl.i > 0) { cl.i--; return render(); } cl.step = Math.max(0, cl.step + +d.clnav); cl.i = 0; render(); return window.scrollTo(0, 0); }
+  if (d.clgo) { UI.cl.step = clSteps().findIndex(x => x[0] === d.clgo); UI.cl.i = 0; UI.cl.skip = []; return render(); }
+  if (d.clpick) return clPick(+d.cli, d.clpick);
+  if (d.clskip != null) { UI.cl.skip.push(+d.clskip); return render(); }
+  if (d.clsame) { const pm = prevRel(UI.cl.m), v = (pm ? relVal(pm, d.clsame) : null) ?? relVal(UI.cl.m, d.clsame); return clSet(d.clsame, v, true); }
+  if (d.clset) { const v = C.evalExpr($("#kv").value); if (v == null && $("#kv").value.trim() !== "") return toast("Montant non reconnu"); return clSet(d.clset, v); }
+  if (d.clpea) {
+    const m = UI.cl.m, v = C.evalExpr($("#pv1").value), x = C.evalExpr($("#pv2").value), cumEl = $("#pealive");
+    if (v == null) return toast("Indique la valeur du PEA");
+    S.releves[m] = S.releves[m] || {}; S.releves[m][PEA_ID] = v;
+    const cum = cumEl.dataset.cum === "" ? x : C.r2(Number(cumEl.dataset.cum) + (x || 0));
+    if (cum == null) delete S.peaVers[m]; else S.peaVers[m] = cum;
+    BC = {}; markDirty(); return clNext();
+  }
+  if (d.clautres) {
+    const m = UI.cl.m; S.releves[m] = S.releves[m] || {};
+    document.querySelectorAll("[data-ao]").forEach(inp => { const v = C.evalExpr(inp.value); if (v == null) delete S.releves[m][inp.dataset.ao]; else S.releves[m][inp.dataset.ao] = v; });
+    BC = {}; markDirty(); return clNext();
+  }
+  if (d.cldone) { const m = UI.cl.m; S.clotures = S.clotures || {}; S.clotures[m] = todayISO(); UI.cl = null; UI.month = m; markDirty(); saveNow().catch(() => { }); toast(`${cap(MOIS[+m.slice(5, 7) - 1])} est clôturé`); return go("accueil"); }
+  switch (b.id) {
+    case "bedit": UI.editPrev = !UI.editPrev; return render();
+    case "bcopy": { const y = UI.year || thisMonth().slice(0, 4); S.prevu[y] = JSON.parse(JSON.stringify(S.prevu[String(+y - 1)] || {})); toast("Prévus repris"); return changed(); }
+    case "showac": UI.ops = { m: "", p: C.A_CLASSER, q: "", other: false, n: 80 }; return render();
+    case "freset": UI.ops = { m: "", p: "", q: "", other: UI.ops.other, n: 80 }; return render();
+    case "more": UI.ops.n += 80; return render();
+    case "pcopy": { const ms = C.releveMonths(S), m = relMonth(), pv = ms.filter(x => x < m).pop(); S.releves[m] = { ...(S.releves[pv] || {}) }; UI.rel = m; return changed(); }
+    case "pdel": { const m = relMonth(); if (await ask("Supprimer ce relevé ?", mName(m), "Supprimer", true)) { delete S.releves[m]; UI.rel = null; changed(); } return; }
+    case "iadd": return modal(`<h2>Nouvelle ligne de patrimoine</h2><label for="inom">Nom</label><input class="in" id="inom" autofocus><label for="icat">Catégorie</label><select class="sel" id="icat" style="width:100%">${Object.entries(CATS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><div class="foot"><button class="btn" data-m="no">Annuler</button><button class="btn p" data-m="ok">Ajouter</button></div>`, a => { if (a === "no") closeModal(); if (a === "ok") { const n = $("#inom").value.trim(); if (!n) return; let k = S.items.length + 1; while (S.items.some(x => x.id === "i" + k)) k++; S.items.push({ id: "i" + k, nom: n, cat: $("#icat").value }); closeModal(); changed(); } });
+    case "radd": { const k = $("#nkw").value.trim(); if (!k) return $("#nkw").focus(); S.rules.push({ kw: k.toUpperCase(), poste: $("#npo").value }); toast("Règle ajoutée"); return changed(true); }
+    case "aadd": S.abos.push({ nom: "Nouvel abonnement", cat: "", prix: 0, freq: "Mensuel", echeance: "", actif: true }); return changed();
+    case "block": return lock();
+    case "bforget": await IDB.del(idbName()); REMEMBER = false; bumpIdle(); toast("Clé oubliée sur cet appareil"); return render();
+    case "bremember": if (await IDB.set(idbName(), { salt: SALT, key: KEY })) { REMEMBER = true; clearTimeout(idleTimer); toast("Clé mémorisée sur cet appareil"); } else toast("Mémorisation impossible dans ce navigateur"); return render();
+    case "bnewkey": return keyDialog();
+    case "bexp": return saveFile(`mes-finances-sauvegarde-${todayISO()}.json`, JSON.stringify(S), "application/json");
+    case "bexcel": return saveFile(`mes-finances-pour-excel-${todayISO()}.csv`, C.toN26(S.ops, CLS), "text/csv");
+    case "bhist": return historyDialog();
+    case "blogout": if (await ask("Se déconnecter ?", "La clé mémorisée sur cet appareil sera aussi oubliée.", "Se déconnecter")) logout(); return;
+    case "bexpcsv": { const head = "Date;Libellé;Montant;Compte;Poste;Manuel"; const lines = S.ops.map((o, i) => [o.d, o.lib, String(o.amt).replace(".", ","), o.acc, CLS[i], o.forced ? "oui" : ""].map(csvCell).join(";")); return saveFile(`mes-finances-operations-${todayISO()}.csv`, "﻿" + head + "\n" + lines.join("\n"), "text/csv"); }
+  }
+});
+$("#app").addEventListener("change", async e => {
+  const t = e.target, d = t.dataset;
+  if (t.id === "amonth") { UI.month = t.value; return render(); }
+  if (t.id === "clm") { UI.cl = { m: t.value, step: 0, i: 0, skip: [] }; return render(); }
+  if (t.id === "clother" && t.value) return clPick(+d.cli, t.value);
+  if (d.ask != null) { const it = S.items.find(x => x.id === d.ask); if (it) { it.ask = t.checked ? true : false; markDirty(); } return; }
+  if (t.id === "byear") { UI.year = t.value; return render(); }
+  if (t.id === "fm") { UI.ops.m = t.value; UI.ops.n = 80; return render(); }
+  if (t.id === "fp") { UI.ops.p = t.value; UI.ops.n = 80; return render(); }
+  if (t.id === "fo") { UI.ops.other = t.checked; return render(); }
+  if (t.id === "csvf" && t.files[0]) { const f = t.files[0]; t.value = ""; return onCSV(f); }
+  if (t.id === "pmonth") { UI.rel = t.value; return render(); }
+  if (t.id === "pnew" && t.value) { UI.rel = t.value; return render(); }
+  if (d.pv != null) { const y = UI.year || thisMonth().slice(0, 4), v = num(t.value); S.prevu[y] = S.prevu[y] || {}; if (v == null) delete S.prevu[y][d.pv]; else S.prevu[y][d.pv] = v; BC = {}; return markDirty(); }
+  if (d.rel != null) { const m = relMonth(), v = num(t.value); S.releves[m] = S.releves[m] || {}; if (v == null) delete S.releves[m][d.rel]; else S.releves[m][d.rel] = v; UI.rel = m; markDirty(); return patriRefresh(); }
+  if (d.pea != null) { const v = num(t.value); if (v == null) delete S.peaVers[d.pea]; else S.peaVers[d.pea] = v; markDirty(); return patriRefresh(); }
+  if (d.abo != null) { const a = S.abos[+d.abo]; if (d.f === "actif") a.actif = t.checked; else if (d.f === "prix") a.prix = num(t.value) || 0; else a[d.f] = t.value; BC = {}; markDirty(); const e2 = $("#abotot"); if (e2) e2.textContent = eur(C.aboMensuel(S.abos)); return; }
+  if (t.id === "scomp") { S.settings.compte = t.value; return changed(true); }
+  if (t.id === "sseuil") { S.settings.seuil = num(t.value) || 0; return changed(true); }
+  if (t.id === "bimp" && t.files[0]) {
+    let dd; try { dd = JSON.parse(await t.files[0].text()); if (!looksLike(dd)) throw 0; } catch (er) { t.value = ""; return toast("Ce fichier n'est pas une sauvegarde valide."); }
+    t.value = "";
+    if (await ask("Remplacer toutes les données ?", `La sauvegarde contient ${esc(dataInfo(dd))}. Tes données actuelles seront remplacées.`, "Remplacer", true)) { S = normalize(dd); delete S.source; UI.rel = null; UI.month = null; changed(true); saveNow().catch(() => { }); toast("Sauvegarde restaurée"); }
+  }
+});
+let qT;
+$("#app").addEventListener("focusin", e => { if (e.target.classList && e.target.classList.contains("kpf")) UI.kpT = e.target.id; });
+$("#app").addEventListener("input", e => {
+  if (e.target.classList && e.target.classList.contains("kpf")) clLive();
+  if (e.target.id === "fq") { clearTimeout(qT); qT = setTimeout(() => { UI.ops.q = e.target.value; UI.ops.n = 80; const pos = e.target.selectionStart; render(); const n = $("#fq"); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (er) { } } }, 250); }
+  if (e.target.id === "rq") { clearTimeout(qT); qT = setTimeout(() => { UI.rq = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#rq"); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (er) { } } }, 250); }
+});
+$("#app").addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  if (e.target.id === "nkw") $("#radd").click();
+  if (e.target.id === "kv") { e.preventDefault(); const b = document.querySelector("[data-clset]"); if (b) b.click(); }
+  if (e.target.id === "pv1" || e.target.id === "pv2") { e.preventDefault(); const b = document.querySelector("[data-clpea]"); if (b) b.click(); }
+});
+window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { if (dirty) saveNow().catch(() => { }); } else checkRemote(); });
+setInterval(() => { if (document.visibilityState === "visible") checkRemote(); }, 60000);
+// tooltip
+const tip = $("#tip"); let tipT;
+function showTip(el, x, y) { tip.textContent = el.getAttribute("data-tip"); tip.style.opacity = 1; const r = tip.getBoundingClientRect(); tip.style.left = Math.max(8, Math.min(innerWidth - r.width - 8, x + 12)) + "px"; tip.style.top = Math.max(8, y - r.height - 12) + "px"; }
+document.addEventListener("pointermove", e => { const el = e.target.closest && e.target.closest("[data-tip]"); if (el && e.pointerType === "mouse") showTip(el, e.clientX, e.clientY); else if (e.pointerType === "mouse") tip.style.opacity = 0; });
+document.addEventListener("pointerdown", e => { const el = e.target.closest && e.target.closest("[data-tip]"); if (el && e.pointerType !== "mouse") { showTip(el, e.clientX, e.clientY); clearTimeout(tipT); tipT = setTimeout(() => tip.style.opacity = 0, 2500); } });
+
+boot();
+}
