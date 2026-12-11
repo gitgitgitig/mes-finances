@@ -5,7 +5,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const F2 = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const F0 = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 const FP = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 1 });
-const eur = (v, d = 2) => v == null || v === "" || !isFinite(v) ? "–" : (d ? F2 : F0).format(v).replace("-", "−");
+const eur = (v, d = 2) => v == null || v === "" || !isFinite(v) ? "–" : (d ? F2 : F0).format(Math.abs(v) < 0.005 ? 0 : v).replace("-", "−");
 const sgn = (v, d = 0) => v == null || !isFinite(v) ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + eur(Math.abs(v), d);
 const FP2 = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 2 });
 const pct = v => v == null || !isFinite(v) ? "–" : (Math.abs(v) < 0.1 ? FP2 : FP).format(v).replace("-", "−");
@@ -483,7 +483,7 @@ function vAccueil() {
   const deps = B.rows.filter(r => (r.type === "fix" || r.type === "var") && r.m[j]).map(r => ({ nom: r.nom, v: r.m[j] || 0, p: r.prevu, t: r.type })).sort((a, b) => b.v - a.v);
   const nothing = has ? B.rows.filter(r => (r.type === "fix" || r.type === "var") && !r.m[j] && r.prevu > 0).map(r => r.nom) : [];
   const mx = Math.max(1, ...deps.map(d => Math.max(d.v, d.p)));
-  const depRows = deps.map(d => { const over = d.p > 0 && d.v > d.p; return `<button class="prow" data-filter="${esc(d.nom)}" data-fm="${m}">${av(d.nom)}<span class="pn">${esc(d.nom)}</span><span class="n"><b>${eur(d.v, 0)}</b> <span class="mut">/ ${d.p ? eur(d.p, 0) : "–"}</span>${over ? `<em class="chip neg">${sgn(d.v - d.p)}</em>` : ""}</span><span class="pbar"><i style="width:${(d.v / mx * 100).toFixed(1)}%;background:${over ? "var(--neg)" : "var(--dep)"}"></i>${d.p ? `<u style="left:${(d.p / mx * 100).toFixed(1)}%"></u>` : ""}</span></button>`; }).join("");
+  const depRows = deps.map(d => { const over = d.p > 0 && d.v > d.p; return `<button class="prow" data-filter="${esc(d.nom)}" data-fm="${m}">${av(d.nom)}<span class="pn">${esc(d.nom)}</span><span class="n"><b>${eur(d.v, 0)}</b> <span class="mut">/ ${d.p ? eur(d.p, 0) : "–"}</span>${over ? `<em class="chip neg">${sgn(d.p - d.v)}</em>` : ""}</span><span class="pbar"><i style="width:${(d.v / mx * 100).toFixed(1)}%;background:${over ? "var(--neg)" : d.p > 0 ? "var(--ok)" : "var(--dep)"}"></i>${d.p ? `<u style="left:${(d.p / mx * 100).toFixed(1)}%"></u>` : ""}</span></button>`; }).join("");
   const al = [];
   const nac = S.ops.reduce((n, o, i) => n + (CLS[i] === C.A_CLASSER && o.d.startsWith(m) ? 1 : 0), 0);
   const nacAll = CLS.filter(p => p === C.A_CLASSER).length;
@@ -513,7 +513,7 @@ function vAccueil() {
   <div class="legend"><span><span class="dot" style="background:var(--rev)"></span>Revenus</span><span><span class="dot" style="background:var(--dep)"></span>Dépenses (fixes + variables)</span><span>Touche un mois pour l'ouvrir</span></div>
   <div class="fig" style="min-height:250px"><svg data-chart="year" data-y="${y}" data-j="${j}" role="img" aria-label="Revenus et dépenses par mois en ${y}"></svg></div>
   <div class="grid2">
-   <div class="blk"><h2>Où est parti l'argent en ${MOIS[j]}</h2><p class="mut" style="margin:-6px 0 6px;font-size:14px">Réel / prévu. Le trait marque le prévu.</p>${depRows || '<p class="mut">Aucune dépense.</p>'}${nothing.length ? `<p class="mut" style="font-size:14px;margin-top:10px">Rien encore ce mois pour : ${nothing.map(esc).join(", ")}.</p>` : ""}</div>
+   <div class="blk"><h2>Où est parti l'argent en ${MOIS[j]}</h2><p class="mut" style="margin:-6px 0 6px;font-size:14px">Réel / prévu. Vert : dans le prévu, rouge : dépassé. Le trait marque le prévu.</p>${depRows || '<p class="mut">Aucune dépense.</p>'}${nothing.length ? `<p class="mut" style="font-size:14px;margin-top:10px">Rien encore ce mois pour : ${nothing.map(esc).join(", ")}.</p>` : ""}</div>
    <div>
     <div class="blk"><h2>À regarder</h2>${al.map(([i, t]) => `<div class="alert">${ICON[i]}<div>${t}</div></div>`).join("")}</div>
     <div class="blk"><h2>Patrimoine</h2>${lp ? `<div class="kpis two"><div class="kpi"><small>Net (${MC[+lp.m.slice(5, 7) - 1]} ${lp.m.slice(0, 4)})</small><b>${eur(lp.net, 0)}</b></div><div class="kpi"><small>Financier</small><b>${eur(lp.fin, 0)}</b></div></div>${compoBar(lp)}
@@ -546,7 +546,7 @@ function vBudget() {
       const w = p > 0 && v != null ? Math.min(100, Math.max(0, v) / p * 100) : (v ? 100 : 0);
       const right = UI.editPrev ? `<input class="in" inputmode="decimal" id="pv-${i}" data-pv="${esc(r.nom)}" value="${raw == null || raw === "" ? "" : String(raw).replace(".", ",")}" placeholder="${isAbo ? "auto " + C.aboMensuel(S.abos).toLocaleString("fr-FR") : "0"}" aria-label="Prévu mensuel ${esc(r.nom)}">`
         : `<span class="n"><b>${eur(v, 0)}</b> <span class="mut">/ ${p ? eur(p, 0) : "–"}</span>${g != null && Math.abs(g) >= 0.5 ? `<em class="chip ${g > 0 ? "pos" : "neg"}">${sgn(g)}</em>` : ""}</span>`;
-      return `<div class="prow b">${av(r.nom)}<span class="pn"><button class="lk" data-filter="${esc(r.nom)}" data-fm="${j == null ? y : y + "-" + pad(j + 1)}">${esc(r.nom)}</button>${isAbo ? ' <span class="tag">auto</span>' : ""}${j == null && nf && v ? `<span class="mut sub">${eur(v / nf, 0)} / mois en moyenne</span>` : ""}</span>${right}${UI.editPrev ? "" : `<span class="pbar"><i style="width:${w.toFixed(1)}%;background:${over ? "var(--neg)" : TCOL[t]}"></i></span>`}</div>`;
+      return `<div class="prow b">${av(r.nom)}<span class="pn"><button class="lk" data-filter="${esc(r.nom)}" data-fm="${j == null ? y : y + "-" + pad(j + 1)}">${esc(r.nom)}</button>${isAbo ? ' <span class="tag">auto</span>' : ""}${j == null && nf && v ? `<span class="mut sub">${eur(v / nf, 0)} / mois en moyenne</span>` : ""}</span>${right}${UI.editPrev ? "" : `<span class="pbar"><i style="width:${w.toFixed(1)}%;background:${over ? "var(--neg)" : (t === "fix" || t === "var") && p > 0 ? "var(--ok)" : TCOL[t]}"></i></span>`}</div>`;
     }).join("") + "</div>";
   }
   const grid = `<details style="margin-top:28px"><summary style="cursor:pointer;font-weight:700">Grille mois par mois ${y}</summary><div class="scroll"><table class="t grid12"><thead><tr><th>Poste</th>${MC.map(c => `<th class="n">${c}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>${["rev", "fix", "var", "epa"].map(t => `<tr class="sec"><td colspan="14">${TYPES[t]}</td></tr>` + B.rows.filter(r => r.type === t).map(r => `<tr><td style="white-space:nowrap">${esc(r.nom)}</td>${r.m.map(v => `<td class="n">${v == null ? "" : Math.round(v).toLocaleString("fr-FR")}</td>`).join("")}<td class="n"><b>${Math.round(r.m.reduce((a, v) => a + (v || 0), 0)).toLocaleString("fr-FR")}</b></td></tr>`).join("")).join("")}
