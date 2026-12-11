@@ -5,7 +5,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const F2 = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const F0 = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 const FP = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 1 });
-const eur = (v, d = 2) => v == null || v === "" || !isFinite(v) ? "–" : (d ? F2 : F0).format(v);
+const eur = (v, d = 2) => v == null || v === "" || !isFinite(v) ? "–" : (d ? F2 : F0).format(v).replace("-", "−");
 const sgn = (v, d = 0) => v == null || !isFinite(v) ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + eur(Math.abs(v), d);
 const FP2 = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 2 });
 const pct = v => v == null || !isFinite(v) ? "–" : (Math.abs(v) < 0.1 ? FP2 : FP).format(v).replace("-", "−");
@@ -68,7 +68,11 @@ function recompute() {
 const bud = y => BC[y] || (BC[y] = C.budget(S, String(y), CLS, todayISO()));
 const ptype = nom => (S.postes.find(p => p.nom === nom) || {}).type;
 const years = () => { const s = new Set([thisMonth().slice(0, 4), ...MONTHS.map(m => m.slice(0, 4)), ...Object.keys(S.prevu)]); return [...s].sort(); };
-const defMonth = () => { const t = thisMonth(); return MONTHS.includes(t) || !MONTHS.length ? t : MONTHS[MONTHS.length - 1]; };
+const defMonth = () => {
+  const t = thisMonth(), p = addM(t, -1); if (!MONTHS.length) return t;
+  if (MONTHS.includes(t) && (bud(t.slice(0, 4)).tot.rev[+t.slice(5, 7) - 1] > 0 || !MONTHS.includes(p))) return t;
+  return MONTHS.includes(p) ? p : MONTHS[MONTHS.length - 1];
+};
 function autoOf(i) {
   if (!AUTO) AUTO = C.compileRules(S.rules);
   const o = S.ops[i];
@@ -179,7 +183,7 @@ async function checkRemote() {
   try { const row = await fetchRow(false); const m = metaOf(row); if (m && m.rev !== baseRev && m.dev !== DEV) { remoteMeta = m; onRemoteChange(m); } } catch (e) { }
 }
 /* ---------- gate screens ---------- */
-const LOCKART = '<svg class="lockart" viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="10" width="52" height="44" rx="10" fill="var(--ink)"/><circle cx="32" cy="32" r="11" fill="none" stroke="var(--bg)" stroke-width="3"/><path d="M32 21v5M32 38v5M21 32h5M38 32h5" stroke="var(--bg)" stroke-width="3" stroke-linecap="round"/><rect x="12" y="52" width="8" height="5" rx="2" fill="var(--ink)"/><rect x="44" y="52" width="8" height="5" rx="2" fill="var(--ink)"/></svg>';
+const LOCKART = '<svg class="lockart" viewBox="0 0 64 64" aria-hidden="true"><rect x="4" y="5" width="56" height="50" rx="13" fill="var(--ink)"/><rect x="10" y="11" width="44" height="38" rx="8" fill="none" stroke="var(--bg)" stroke-opacity=".22" stroke-width="2"/><circle cx="32" cy="30" r="11.5" fill="none" stroke="var(--bg)" stroke-width="3"/><circle cx="32" cy="30" r="3" fill="var(--bg)"/><path d="M32 18.5v4M32 37.5v4M20.5 30h4M39.5 30h4" stroke="var(--bg)" stroke-width="3" stroke-linecap="round"/><rect x="13" y="21" width="4" height="10" rx="2" fill="var(--rev)"/><rect x="47" y="26" width="4" height="10" rx="2" fill="var(--epa)"/><rect x="12" y="54" width="9" height="5" rx="2" fill="var(--ink)"/><rect x="43" y="54" width="9" height="5" rx="2" fill="var(--ink)"/></svg>';
 function showGate(html) {
   document.body.classList.remove("in-app");
   $("#app").hidden = true; $("#bnav").hidden = true; $("#tabs").hidden = true; $("#stat").hidden = true; $("#lockB").hidden = true;
@@ -309,7 +313,7 @@ function enterApp() {
   $("#gate").hidden = true; $("#gate").innerHTML = "";
   $("#app").hidden = false; $("#bnav").hidden = false; $("#tabs").hidden = false; $("#stat").hidden = false; $("#lockB").hidden = false;
   document.body.classList.add("in-app"); $("#banner").innerHTML = "";
-  status(dirty ? "pending" : "saved"); bumpIdle(); render(); window.scrollTo(0, 0);
+  status(dirty ? "pending" : "saved"); bumpIdle(); LASTV = null; render(); window.scrollTo(0, 0);
 }
 async function lock(msg) {
   if (dirty) { try { await saveNow(); } catch (e) { } }
@@ -348,6 +352,7 @@ async function boot() {
 /* ---------- routing ---------- */
 const VIEWS = ["accueil", "budget", "operations", "patrimoine", "reglages", "cloture"];
 const route = () => { const h = location.hash.slice(1); return VIEWS.includes(h) ? h : "accueil"; };
+let LASTV = null, ANIMT = null;
 const RO = new ResizeObserver(es => { for (const e of es) if (e.target._draw) e.target._draw(); });
 function render() {
   if (phase !== "app" || !S) return;
@@ -355,6 +360,7 @@ function render() {
   for (const n of VIEWS) $("#v-" + n).hidden = n !== v;
   document.querySelectorAll(".tabs a,.bnav a").forEach(a => a.setAttribute("aria-current", a.getAttribute("href") === "#" + (v === "cloture" ? "accueil" : v) ? "page" : "false"));
   RO.disconnect();
+  if (v !== LASTV) { LASTV = v; document.body.classList.add("anim"); clearTimeout(ANIMT); ANIMT = setTimeout(() => document.body.classList.remove("anim"), 1100); }
   const el = $("#v-" + v);
   el.innerHTML = ({ accueil: vAccueil, budget: vBudget, operations: vOps, patrimoine: vPatri, reglages: vReglages, cloture: vCloture })[v]();
   el.querySelectorAll("svg[data-chart]").forEach(s => { s._draw = CHARTS[s.dataset.chart].bind(null, s); RO.observe(s); });
@@ -362,25 +368,77 @@ function render() {
 }
 function go(v) { if (location.hash !== "#" + v) location.hash = v; else render(); window.scrollTo(0, 0); }
 
+/* ---------- icons ---------- */
+const IC = {
+  briefcase: '<path d="M3 8h18v12H3zM8 8V5h8v3M3 13h18"/>',
+  star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  umbrella: '<path d="M12 3a9 9 0 0 1 9 9H3a9 9 0 0 1 9-9zM12 12v7a2 2 0 0 0 4 0"/>',
+  refund: '<path d="M4 4v6h6"/><path d="M5 15a8 8 0 1 0 1.8-8.3L4 10"/>',
+  plus: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  home: '<path d="M3 11 12 4l9 7M5 10v10h14V10M10 20v-6h4v6"/>',
+  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+  wifi: '<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r=".6"/>',
+  repeat: '<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/>',
+  card: '<path d="M3 6h18v12H3zM3 10h18M7 15h4"/>',
+  bank: '<path d="M3 10 12 4l9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/>',
+  cart: '<path d="M3 4h2l2.5 11h11L21 7H6.5"/><circle cx="9" cy="19.5" r="1.3"/><circle cx="17.5" cy="19.5" r="1.3"/>',
+  fuel: '<path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M4 10h10M14 8h2a2 2 0 0 1 2 2v6a1.5 1.5 0 0 0 3 0V9l-3-3"/>',
+  wrench: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8 6.2 21l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
+  fork: '<path d="M6 3v6a2 2 0 0 0 4 0V3M8 11v10M16 3c-1.7 1.2-3 3.5-3 7h3v11"/>',
+  ticket: '<path d="M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4zM14 7v10"/>',
+  shirt: '<path d="M8 4 4 7l2 3 2-1v11h8V9l2 1 2-3-4-3a4 4 0 0 1-8 0z"/>',
+  heart: '<path d="M12 20s-8-5-8-10.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8 2.5C20 15 12 20 12 20z"/>',
+  gift: '<path d="M4 10h16v4H4zM6 14v7h12v-7M12 10v11"/><path d="M12 10c-1.5-3.5-5.5-3.8-5.5-1.5 0 1.2 2 1.5 5.5 1.5zm0 0c1.5-3.5 5.5-3.8 5.5-1.5 0 1.2-2 1.5-5.5 1.5z"/>',
+  plane: '<path d="M2.5 12.5 21 4l-6 16-3.5-6.5z"/><path d="M11.5 13.5 21 4"/>',
+  dots: '<circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/>',
+  piggy: '<path d="M5 11.5C5 8 8 6 12 6c2.2 0 3.8.7 5 1.8L19.5 7v3.2l1.5.8v3h-2a6 6 0 0 1-2.5 2.8V20h-3v-1.6h-3V20h-3v-3.2A5.5 5.5 0 0 1 5 11.5z"/><circle cx="15.5" cy="10.5" r=".6"/>',
+  trend: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
+  building: '<path d="M4 21V5h10v16M14 9h6v12M7 9h4M7 13h4M7 17h4M3 21h18"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  swap: '<path d="M4 8h15l-3-3M20 16H5l3 3"/>',
+  ask: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .9-1 1.7"/><circle cx="12" cy="16.8" r=".6"/>',
+  wallet: '<path d="M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 7l12-3v3M16 13.5h2"/>'
+};
+const ICMAP = [[/salaire/i, "briefcase"], [/aide|apl/i, "umbrella"], [/prime|13e/i, "star"], [/rembours/i, "refund"], [/autres revenus/i, "plus"], [/loyer|immobilier/i, "home"], [/charges|électricité/i, "bolt"], [/assurance-vie/i, "umbrella"], [/assurance/i, "shield"], [/internet|téléphone/i, "wifi"], [/abonnement/i, "repeat"], [/crédit/i, "card"], [/impôt|taxe/i, "bank"], [/course|aliment/i, "cart"], [/carburant|transport/i, "fuel"], [/entretien|véhicule/i, "wrench"], [/restaurant|sortie/i, "fork"], [/loisir|hobb/i, "ticket"], [/vêtement/i, "shirt"], [/santé/i, "heart"], [/cadeau/i, "gift"], [/livret|ldds/i, "piggy"], [/^pea/i, "trend"], [/salariale|pee/i, "building"], [/projet/i, "target"], [/vacance|voyage/i, "plane"], [/divers|imprévu/i, "dots"], [/hors budget|autre compte/i, "swap"], [/à classer/i, "ask"]];
+function posteIcon(nom) { for (const [re, k] of ICMAP) if (re.test(nom)) return k; return "wallet"; }
+function posteColor(nom) {
+  if (nom === C.A_CLASSER) return "var(--neg)";
+  const t = ptype(nom);
+  return t === "rev" ? "var(--rev)" : t === "fix" || t === "var" ? "var(--dep)" : t === "epa" ? "var(--epa)" : "var(--mut)";
+}
+const av = (nom, size) => `<span class="av${size ? " " + size : ""}" style="--c:${posteColor(nom)}" aria-hidden="true"><svg viewBox="0 0 24 24">${IC[posteIcon(nom)]}</svg></span>`;
+function spark(vals, sel, color) {
+  const pts = vals.map((v, k) => v == null ? null : [k, v]).filter(Boolean);
+  if (pts.length < 2) return "";
+  const lo = Math.min(0, ...pts.map(p => p[1])), hi = Math.max(...pts.map(p => p[1]), 1), X = k => (k / 11 * 116 + 2).toFixed(1), Y = v => (26 - (v - lo) / (hi - lo || 1) * 22).toFixed(1);
+  const d = pts.map((p, i) => (i ? "L" : "M") + X(p[0]) + "," + Y(p[1])).join("");
+  const area = d + `L${X(pts[pts.length - 1][0])},28L${X(pts[0][0])},28Z`;
+  return `<svg class="spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true"><path d="${area}" fill="${color}" opacity=".16"/><path d="${d}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>${sel != null && vals[sel] != null ? `<path d="M${X(sel)},2V28" stroke="currentColor" stroke-opacity=".35" stroke-width="1" vector-effect="non-scaling-stroke" stroke-dasharray="2 2"/>` : ""}</svg>`;
+}
+const DAYS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const dayName = d => { const t = new Date(d + "T12:00"); return cap(DAYS[t.getDay()]) + " " + t.getDate() + " " + MOIS[t.getMonth()] + (d.slice(0, 4) !== thisMonth().slice(0, 4) ? " " + d.slice(0, 4) : ""); };
+
 /* ---------- charts ---------- */
-const kfmt = v => Math.abs(v) >= 1000 ? (v / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " k" : Math.round(v).toLocaleString("fr-FR");
-function nice(max) { if (max <= 0) return 100; const p = Math.pow(10, Math.floor(Math.log10(max))), f = max / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
+const kfmt = v => Math.abs(v) >= 1e6 ? (v / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " M" : Math.abs(v) >= 1000 ? (v / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " k" : Math.round(v).toLocaleString("fr-FR");
+function nice(max) { if (max <= 0) return 100; const p = Math.pow(10, Math.floor(Math.log10(max))), f = max / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 4 ? 4 : f <= 5 ? 5 : f <= 6 ? 6 : f <= 8 ? 8 : 10) * p; }
 const barPath = (x, y0, w, h, r) => { if (h < 0.5) return ""; r = Math.min(r, w / 2, h); const y = y0 - h; return `M${x},${y0}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y0}Z`; };
 const CHARTS = {
   year(s) {
     const W = s.clientWidth, H = s.clientHeight; if (!W || !H) return;
     const B = bud(s.dataset.y), sel = +s.dataset.j;
-    const rv = B.tot.rev, dp = B.dep, ml = 40, mr = 6, mt = 10, mb = 26, iw = W - ml - mr, ih = H - mt - mb;
+    const rv = B.tot.rev, dp = B.dep, ml = 40, mr = 6, mt = 22, mb = 28, iw = W - ml - mr, ih = H - mt - mb;
     const top = nice(Math.max(...rv, ...dp, 1)), y = v => mt + ih - (Math.max(0, v) / top) * ih, gw = iw / 12;
-    const bw = Math.max(3, Math.min(18, gw * 0.3)), narrow = W < 520;
-    let h = "";
-    for (let k = 0; k <= 2; k++) { const v = top * k / 2, yy = y(v); h += `<line x1="${ml}" x2="${W - mr}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${ml - 6}" y="${yy + 4}" text-anchor="end" font-size="12" fill="var(--mut)">${kfmt(v)}</text>`; }
+    const bw = Math.max(3, Math.min(16, gw * 0.28)), narrow = W < 520;
+    let h = `<rect x="${ml + gw * sel + 2}" y="${mt - 18}" width="${gw - 4}" height="${ih + 18}" rx="10" fill="var(--soft)"/>`;
+    for (let k = 0; k <= 2; k++) { const v = top * k / 2, yy = y(v); h += `<line x1="${ml}" x2="${W - mr}" y1="${yy}" y2="${yy}" stroke="var(--line)"${k ? ' stroke-dasharray="3 4"' : ""}/><text x="${ml - 8}" y="${yy + 4}" text-anchor="end" font-size="12" fill="var(--mut)">${kfmt(v)}</text>`; }
     for (let j = 0; j < 12; j++) {
-      const cx = ml + gw * j + gw / 2, op = j === sel ? 1 : 0.42, base = y(0);
-      h += `<path d="${barPath(cx - bw - 1, base, bw, base - y(rv[j]), 3)}" fill="var(--rev)" opacity="${op}"/><path d="${barPath(cx + 1, base, bw, base - y(dp[j]), 3)}" fill="var(--dep)" opacity="${op}"/>`;
-      h += `<text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="12" fill="${j === sel ? "var(--ink)" : "var(--mut)"}" font-weight="${j === sel ? 800 : 500}">${narrow ? MOIS[j][0].toUpperCase() : MC[j]}</text>`;
+      const cx = ml + gw * j + gw / 2, base = y(0), on = j === sel;
+      h += `<path class="gb" d="${barPath(cx - bw - 1.5, base, bw, base - y(rv[j]), 4)}" fill="var(--rev)" opacity="${on || B.nops[j] ? 1 : .35}"/><path class="gb" d="${barPath(cx + 1.5, base, bw, base - y(dp[j]), 4)}" fill="var(--dep)" opacity="${on || B.nops[j] ? 1 : .35}"/>`;
+      if (on && !narrow && B.nops[j]) h += `<text x="${cx}" y="${Math.min(y(rv[j]), y(dp[j])) - 6}" text-anchor="middle" font-size="12" font-weight="700" fill="${B.solde[j] < 0 ? "var(--neg)" : "var(--ink)"}">${B.solde[j] < 0 ? "−" : "+"}${kfmt(Math.abs(B.solde[j]))}</text>`;
+      h += `<text x="${cx}" y="${H - 9}" text-anchor="middle" font-size="12" fill="${on ? "var(--ink)" : "var(--mut)"}" font-weight="${on ? 800 : 500}">${narrow ? MOIS[j][0].toUpperCase() : MC[j]}</text>`;
       const tip = `${cap(MOIS[j])} ${B.year}\nRevenus ${eur(rv[j])}\nDépenses ${eur(dp[j])}\nÉpargne ${eur(B.tot.epa[j])}\nSolde non affecté ${eur(B.solde[j])}`;
-      h += `<rect x="${ml + gw * j}" y="${mt}" width="${gw}" height="${ih + mb}" fill="transparent" data-tip="${esc(tip)}" data-pick="${j}" style="cursor:pointer"/>`;
+      h += `<rect x="${ml + gw * j}" y="${mt - 18}" width="${gw}" height="${ih + mb + 18}" fill="transparent" data-tip="${esc(tip)}" data-pick="${j}" style="cursor:pointer"/>`;
     }
     s.innerHTML = h;
   },
@@ -391,11 +449,11 @@ const CHARTS = {
     const top = nice(Math.max(...ser.map(p => p.actifs), 1)), y = v => mt + ih - (v / top) * ih;
     const gw = iw / Math.max(ser.length, 6), bw = Math.min(46, gw * 0.62);
     let h = "";
-    for (let k = 0; k <= 2; k++) { const v = top * k / 2, yy = y(v); h += `<line x1="${ml}" x2="${W - mr}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${ml - 6}" y="${yy + 4}" text-anchor="end" font-size="12" fill="var(--mut)">${kfmt(v)}</text>`; }
+    for (let k = 0; k <= 2; k++) { const v = top * k / 2, yy = y(v); h += `<line x1="${ml}" x2="${W - mr}" y1="${yy}" y2="${yy}" stroke="var(--line)"${k ? ' stroke-dasharray="3 4"' : ""}/><text x="${ml - 8}" y="${yy + 4}" text-anchor="end" font-size="12" fill="var(--mut)">${kfmt(v)}</text>`; }
     ser.forEach((p, i) => {
-      const x = ml + gw * i + (gw - bw) / 2; let acc = 0;
-      for (const c of ["liq", "pla", "bie"]) { const v = p[c]; if (v > 0) { const y1 = y(acc + v), y0 = y(acc); h += `<rect x="${x}" y="${y1}" width="${bw}" height="${Math.max(0, y0 - y1 - 2)}" fill="${CCOL[c]}" rx="2"/>`; acc += v; } }
-      h += `<text x="${x + bw / 2}" y="${y(acc) - 7}" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ink)">${kfmt(p.net)}</text>`;
+      const x = ml + gw * i + (gw - bw) / 2; let acc = 0; const segs = ["liq", "pla", "bie"].filter(c => p[c] > 0);
+      segs.forEach((c, k) => { const v = p[c], y1 = y(acc + v), y0 = y(acc); h += k === segs.length - 1 ? `<path class="gb" d="${barPath(x, y0, bw, Math.max(0, y0 - y1), 6)}" fill="${CCOL[c]}"/>` : `<rect class="gb" x="${x}" y="${y1 + 2}" width="${bw}" height="${Math.max(0, y0 - y1 - 2)}" fill="${CCOL[c]}"/>`; acc += v; });
+      h += `<text x="${x + bw / 2}" y="${y(acc) - 8}" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ink)">${kfmt(p.net)}</text>`;
       h += `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle" font-size="12" fill="var(--mut)">${MC[+p.m.slice(5, 7) - 1]}${i === 0 || p.m.endsWith("-01") ? " " + p.m.slice(2, 4) : ""}</text>`;
       const tip = `${mName(p.m)}\nLiquidités ${eur(p.liq, 0)}\nPlacements ${eur(p.pla, 0)}\nBiens ${eur(p.bie, 0)}\nDettes ${eur(p.det, 0)}\nNet ${eur(p.net, 0)}`;
       h += `<rect x="${ml + gw * i}" y="${mt}" width="${gw}" height="${ih}" fill="transparent" data-tip="${esc(tip)}"/>`;
@@ -403,58 +461,64 @@ const CHARTS = {
     s.innerHTML = h;
   }
 };
+function compoBar(P) {
+  const parts = ["liq", "pla", "bie"].map(c => [c, Math.max(0, P[c])]).filter(x => x[1] > 0), tot = parts.reduce((a, x) => a + x[1], 0);
+  if (!tot) return "";
+  return `<div class="compo" role="img" aria-label="Répartition des actifs">${parts.map(([c, v]) => `<i style="flex:${v};background:${CCOL[c]}" data-tip="${esc(CATS[c] + " : " + eur(v, 0) + " (" + pct(v / tot) + ")")}"></i>`).join("")}</div>
+  <div class="compol">${parts.map(([c, v]) => `<span><span class="dot" style="background:${CCOL[c]}"></span>${CATS[c]} <b>${pct(v / tot)}</b></span>`).join("")}</div>`;
+}
 
 /* ---------- views: accueil ---------- */
 function vAccueil() {
+  const lastM0 = addM(thisMonth(), -1);
+  const callout = S.ops.length && !(S.clotures || {})[lastM0] ? `<div class="callout"><span class="av lg" style="--c:var(--rev)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></span><div style="flex:1;min-width:12em"><b>Clôturer ${MOIS[+lastM0.slice(5, 7) - 1]}</b><p>Relevé N26, classement, soldes et PEA, étape par étape.</p></div><button class="btn p" data-clstart="${lastM0}">Commencer</button></div>` : "";
   if (!S.ops.length) return `<div class="empty"><h1>Importe ton premier relevé</h1><p>Exporte le CSV de ta banque puis importe-le dans Opérations.</p><button class="btn p" data-go="operations">Aller aux opérations</button></div>`;
   const m = UI.month || defMonth(), y = m.slice(0, 4), j = +m.slice(5, 7) - 1, B = bud(y);
   const pm = addM(m, -1), PB = bud(pm.slice(0, 4)), pj = +pm.slice(5, 7) - 1;
   const rev = B.tot.rev[j], dep = B.dep[j], epa = B.tot.epa[j], sol = B.solde[j], has = B.nops[j] > 0;
   const title = !has ? `${mName(m)} : pas encore d'opérations importées` : sol >= 0 ? `${cap(MOIS[j])} : ${eur(sol, 0)} non affectés après dépenses et épargne` : `${cap(MOIS[j])} : ${eur(-sol, 0)} de plus que tes revenus`;
-  const delta = (a, b, good) => { if (!PB.nops[pj] || a == null) return `<small>&nbsp;</small>`; const d = a - b; return `<small>${MC[pj]} : <span class="${d === 0 ? "" : (d > 0) === good ? "pos" : "neg"}">${sgn(d)}</span></small>`; };
+  const delta = (a, b, good) => { if (!PB.nops[pj] || a == null) return `<small>&nbsp;</small>`; const d = a - b; return `<small>vs ${MC[pj]} <span class="${d === 0 ? "" : (d > 0) === good ? "pos" : "neg"}">${sgn(d)}</span></small>`; };
   const opts = [...new Set([...MONTHS, thisMonth()])].sort().reverse().map(x => `<option value="${x}"${x === m ? " selected" : ""}>${mName(x)}</option>`).join("");
-  // dépenses du mois
+  const ser12 = a => a.map((v, k) => B.nops[k] ? v : null);
   const deps = B.rows.filter(r => (r.type === "fix" || r.type === "var") && r.m[j]).map(r => ({ nom: r.nom, v: r.m[j] || 0, p: r.prevu, t: r.type })).sort((a, b) => b.v - a.v);
   const nothing = has ? B.rows.filter(r => (r.type === "fix" || r.type === "var") && !r.m[j] && r.prevu > 0).map(r => r.nom) : [];
   const mx = Math.max(1, ...deps.map(d => Math.max(d.v, d.p)));
-  const depRows = deps.map(d => { const over = d.p > 0 && d.v > d.p; return `<div class="hb"><button class="lk" data-filter="${esc(d.nom)}" data-fm="${m}" style="background:none;border:0;padding:0;text-align:left;font:inherit;font-weight:600">${esc(d.nom)}</button><span class="n"><b>${eur(d.v, 0)}</b> <span class="mut">/ ${d.p ? eur(d.p, 0) : "–"}</span>${over ? ` <span class="neg">${sgn(d.v - d.p)}</span>` : ""}</span><div class="bar"><i style="width:${(d.v / mx * 100).toFixed(1)}%;background:var(--dep)${d.t === "fix" ? ";opacity:.62" : ""}"></i>${d.p ? `<u style="left:${(d.p / mx * 100).toFixed(1)}%"></u>` : ""}</div></div>`; }).join("");
-  // alertes
+  const depRows = deps.map(d => { const over = d.p > 0 && d.v > d.p; return `<button class="prow" data-filter="${esc(d.nom)}" data-fm="${m}">${av(d.nom)}<span class="pn">${esc(d.nom)}</span><span class="n"><b>${eur(d.v, 0)}</b> <span class="mut">/ ${d.p ? eur(d.p, 0) : "–"}</span>${over ? `<em class="chip neg">${sgn(d.v - d.p)}</em>` : ""}</span><span class="pbar"><i style="width:${(d.v / mx * 100).toFixed(1)}%;background:${over ? "var(--neg)" : "var(--dep)"}"></i>${d.p ? `<u style="left:${(d.p / mx * 100).toFixed(1)}%"></u>` : ""}</span></button>`; }).join("");
   const al = [];
-  const comp = C.up(S.settings.compte);
   const nac = S.ops.reduce((n, o, i) => n + (CLS[i] === C.A_CLASSER && o.d.startsWith(m) ? 1 : 0), 0);
   const nacAll = CLS.filter(p => p === C.A_CLASSER).length;
   if (nac) al.push(["warn", `<a href="#operations" data-filter="${C.A_CLASSER}" data-fm="${m}">${nac} opération${nac > 1 ? "s" : ""} à classer</a> en ${MOIS[j]}`]);
   else if (nacAll) al.push(["info", `<a href="#operations" data-filter="${C.A_CLASSER}" data-fm="">${nacAll} opération${nacAll > 1 ? "s" : ""} à classer</a> sur d'autres mois`]);
   if (has && sol < 0) al.push(["bad", `Mois dans le rouge : solde non affecté de ${sgn(sol, 2)}`]);
   deps.filter(d => d.t === "var" && d.p > 0 && d.v > d.p).slice(0, 3).forEach(d => al.push(["warn", `${esc(d.nom)} : ${eur(d.v, 0)} pour ${eur(d.p, 0)} prévus`]));
-  const lastM = addM(thisMonth(), -1), toClose = !(S.clotures || {})[lastM];
   const lastRel = C.releveMonths(S).pop();
   if (lastRel && (S.releves[lastRel] || {}).i5 && S.peaVers[lastRel] == null) al.push(["info", `<a href="#patrimoine" data-rel="${lastRel}">Versements cumulés du PEA</a> à renseigner pour suivre ta plus-value`]);
   const t0 = todayISO();
   S.abos.filter(a => a.actif && a.echeance).forEach(a => { const dd = (new Date(a.echeance + "T12:00") - new Date(t0 + "T12:00")) / 864e5; if (dd >= 0 && dd <= 30) al.push(["info", `Échéance ${esc(a.nom)} le ${dFull(a.echeance)} (${eur(a.prix)})`]); });
   if (!al.length) al.push(["ok", "Rien à signaler ce mois-ci."]);
-  // patrimoine + précaution
   const ser = C.patriSerie(S), lp = ser[ser.length - 1];
   const deps12 = []; for (let k = 0; k < 12; k++) { const mm = addM(m, -k), BB = bud(mm.slice(0, 4)), jj = +mm.slice(5, 7) - 1; if (BB.nops[jj]) deps12.push(BB.dep[jj]); }
   const avgDep = deps12.length ? deps12.reduce((a, b) => a + b, 0) / deps12.length : 0;
   const prec = lp && avgDep > 0 ? lp.liq / avgDep : null;
   const abo = C.aboMensuel(S.abos), nab = S.abos.filter(a => a.actif).length;
-  return `${toClose ? `<div class="callout"><div><b style="font-size:20px">Clôturer ${MOIS[+lastM.slice(5, 7) - 1]}</b><p>Relevé N26, classement, soldes et PEA, étape par étape.</p></div><button class="btn" data-clstart="${lastM}">Commencer</button></div>` : ""}<div class="hd"><h1 style="max-width:22ch">${esc(title)}</h1><div class="ctl"><button class="btn" data-mnav="-1" aria-label="Mois précédent">‹</button><select class="sel" id="amonth" aria-label="Mois">${opts}</select><button class="btn" data-mnav="1" aria-label="Mois suivant">›</button></div></div>
-  <div class="kpis">
-   <div class="kpi"><small><span class="dot" style="background:var(--rev)"></span>Revenus</small><b>${has ? eur(rev, 0) : "–"}</b>${delta(rev, PB.tot.rev[pj], true)}</div>
-   <div class="kpi"><small><span class="dot" style="background:var(--dep)"></span>Dépenses</small><b>${has ? eur(dep, 0) : "–"}</b>${delta(dep, PB.dep[pj], false)}</div>
-   <div class="kpi"><small><span class="dot" style="background:var(--epa)"></span>Épargne · ${has && rev ? pct(epa / rev) : "–"}</small><b>${has ? eur(epa, 0) : "–"}</b>${delta(epa, PB.tot.epa[pj], true)}</div>
-   <div class="kpi"><small>Solde non affecté</small><b class="${has && sol < 0 ? "neg" : ""}">${has ? eur(sol, 0) : "–"}</b>${delta(sol, PB.solde[pj], true)}</div>
-  </div>
+  const kpi = (lbl, col, v, d, sp, extra) => `<div class="kpi"><small>${col ? `<span class="dot" style="background:${col}"></span>` : ""}${lbl}${extra || ""}</small><b class="${has && v < 0 ? "neg" : ""}">${has ? eur(v, 0) : "–"}</b>${d}${sp}</div>`;
+  return `${callout}<section class="hero">
+   <div class="hd"><h1 style="max-width:22ch">${esc(title)}</h1><div class="ctl"><button class="btn" data-mnav="-1" aria-label="Mois précédent">‹</button><select class="sel" id="amonth" aria-label="Mois">${opts}</select><button class="btn" data-mnav="1" aria-label="Mois suivant">›</button></div></div>
+   <div class="kpis">
+    ${kpi("Revenus", "var(--hrev)", rev, delta(rev, PB.tot.rev[pj], true), spark(ser12(B.tot.rev), j, "var(--hrev)"))}
+    ${kpi("Dépenses", "var(--hdep)", dep, delta(dep, PB.dep[pj], false), spark(ser12(B.dep), j, "var(--hdep)"))}
+    ${kpi("Épargne", "var(--hepa)", epa, delta(epa, PB.tot.epa[pj], true), spark(ser12(B.tot.epa), j, "var(--hepa)"), has && rev ? ` · ${pct(epa / rev)}` : "")}
+    ${kpi("Solde non affecté", "", sol, delta(sol, PB.solde[pj], true), spark(ser12(B.solde), j, "#e9edf2"))}
+   </div></section>
   <div class="legend"><span><span class="dot" style="background:var(--rev)"></span>Revenus</span><span><span class="dot" style="background:var(--dep)"></span>Dépenses (fixes + variables)</span><span>Touche un mois pour l'ouvrir</span></div>
-  <div class="fig" style="min-height:240px"><svg data-chart="year" data-y="${y}" data-j="${j}" role="img" aria-label="Revenus et dépenses par mois en ${y}"></svg></div>
+  <div class="fig" style="min-height:250px"><svg data-chart="year" data-y="${y}" data-j="${j}" role="img" aria-label="Revenus et dépenses par mois en ${y}"></svg></div>
   <div class="grid2">
    <div class="blk"><h2>Où est parti l'argent en ${MOIS[j]}</h2><p class="mut" style="margin:-6px 0 6px;font-size:14px">Réel / prévu. Le trait marque le prévu.</p>${depRows || '<p class="mut">Aucune dépense.</p>'}${nothing.length ? `<p class="mut" style="font-size:14px;margin-top:10px">Rien encore ce mois pour : ${nothing.map(esc).join(", ")}.</p>` : ""}</div>
    <div>
     <div class="blk"><h2>À regarder</h2>${al.map(([i, t]) => `<div class="alert">${ICON[i]}<div>${t}</div></div>`).join("")}</div>
-    <div class="blk"><h2>Patrimoine</h2>${lp ? `<div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr));border-top:0"><div class="kpi"><small>Net (${MC[+lp.m.slice(5, 7) - 1]} ${lp.m.slice(0, 4)})</small><b>${eur(lp.net, 0)}</b></div><div class="kpi"><small>Financier</small><b>${eur(lp.fin, 0)}</b></div></div>
-      ${prec != null ? `<p style="margin:14px 0 0"><b>${prec.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} mois</b> de dépenses couverts par tes liquidités <span class="mut">(objectif 3 à 6)</span></p><div class="gauge"><span style="left:25%;width:25%"></span><i style="left:calc(${Math.min(prec, 12) / 12 * 100}% - 2px)"></i></div><div class="mut" style="display:flex;justify-content:space-between;font-size:12px"><span>0</span><span>6 mois</span><span>12+</span></div>` : ""}` : `<p class="mut">Aucun relevé. <a href="#patrimoine">Saisir un relevé</a></p>`}</div>
-    <div class="blk"><h2>Abonnements</h2><p style="margin:0"><b>${eur(abo)}</b> par mois <span class="mut">pour ${nab} abonnement${nab > 1 ? "s" : ""} actif${nab > 1 ? "s" : ""}, soit ${eur(abo * 12, 0)} par an</span></p></div>
+    <div class="blk"><h2>Patrimoine</h2>${lp ? `<div class="kpis two"><div class="kpi"><small>Net (${MC[+lp.m.slice(5, 7) - 1]} ${lp.m.slice(0, 4)})</small><b>${eur(lp.net, 0)}</b></div><div class="kpi"><small>Financier</small><b>${eur(lp.fin, 0)}</b></div></div>${compoBar(lp)}
+      ${prec != null ? `<p style="margin:16px 0 0"><b>${prec.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} mois</b> de dépenses couverts par tes liquidités <span class="mut">(objectif 3 à 6)</span></p><div class="gauge"><span style="left:25%;width:25%"></span><i style="left:calc(${Math.min(prec, 12) / 12 * 100}% - 2px)"></i></div><div class="mut" style="display:flex;justify-content:space-between;font-size:12px"><span>0</span><span>6 mois</span><span>12+</span></div>` : ""}` : `<p class="mut">Aucun relevé. <a href="#patrimoine">Saisir un relevé</a></p>`}</div>
+    <div class="blk"><h2>Abonnements</h2><div class="prow static">${av(C.ABO_POSTE)}<span class="pn"><b>${eur(abo)}</b> par mois</span><span class="n mut">${eur(abo * 12, 0)} / an</span></div><p class="mut" style="font-size:14px;margin:6px 0 0">${nab} abonnement${nab > 1 ? "s" : ""} actif${nab > 1 ? "s" : ""}</p></div>
    </div>
   </div>`;
 }
@@ -462,7 +526,7 @@ function vAccueil() {
 /* ---------- views: budget ---------- */
 function vBudget() {
   const ys = years(), y = UI.year && ys.includes(UI.year) ? UI.year : thisMonth().slice(0, 4), B = bud(y);
-  const j = UI.bm; // null = année
+  const j = UI.bm;
   const nf = B.filled.reduce((a, b) => a + b, 0);
   const val = r => j == null ? r.m.reduce((a, v) => a + (v || 0), 0) : r.m[j];
   const good = (t, v, p) => (t === "rev" || t === "epa") ? v - p : p - v;
@@ -471,19 +535,19 @@ function vBudget() {
   const rv = T("rev"), dp = T("fix") + T("var"), ep = T("epa"), so = rv - dp - ep;
   const pfac = j == null ? Math.max(nf, 1) : 1;
   const pr = B.prevTot, psol = pr.rev - pr.fix - pr.var - pr.epa;
-  let rows = "";
+  let secs = "";
   for (const t of ["rev", "fix", "var", "epa"]) {
-    const rs = B.rows.filter(r => r.type === t);
-    const tv = T(t), tp = pr[t] * pfac;
-    rows += `<tr class="sec"><td colspan="5"><span class="dot" style="background:${TCOL[t]}"></span>${TYPES[t]}</td></tr>`;
-    rows += rs.map(r => {
-      const i = B.rows.indexOf(r), v = val(r), p = r.prevu * pfac, g = v == null ? null : good(t, v, p);
+    const rs = B.rows.filter(r => r.type === t), tv = T(t), tp = pr[t] * pfac, tg = tp ? good(t, tv, tp) : null;
+    secs += `<div class="bsec"><div class="bhead"><span><span class="dot" style="background:${TCOL[t]}"></span>${TYPES[t]}</span><span class="n"><b>${eur(tv, 0)}</b> <span class="mut">/ ${eur(tp, 0)}</span>${tg != null && Math.abs(tg) >= 0.5 ? `<em class="chip ${tg > 0 ? "pos" : "neg"}">${sgn(tg)}</em>` : ""}</span></div>`;
+    secs += rs.map(r => {
+      const i = B.rows.indexOf(r), v = val(r), p = r.prevu * pfac, g = v == null || !p ? null : good(t, v, p);
       const isAbo = r.nom === C.ABO_POSTE, raw = (S.prevu[y] || {})[r.nom];
-      const pcell = UI.editPrev ? `<input class="in" inputmode="decimal" id="pv-${i}" data-pv="${esc(r.nom)}" value="${raw == null || raw === "" ? "" : String(raw).replace(".", ",")}" placeholder="${isAbo ? "auto " + C.aboMensuel(S.abos).toLocaleString("fr-FR") : "0"}" aria-label="Prévu ${esc(r.nom)}">` : eur(r.prevu, 0);
-      const w = p > 0 && v != null ? Math.min(100, v / p * 100) : 0;
-      return `<tr><td><button class="lk" data-filter="${esc(r.nom)}" data-fm="${j == null ? y : y + "-" + pad(j + 1)}">${esc(r.nom)}</button>${isAbo && !UI.editPrev ? ' <span class="tag">auto</span>' : ""}</td><td class="n">${pcell}</td><td class="n"><b>${eur(v, 0)}</b>${j == null && nf ? `<div class="mut" style="font-size:12px">${eur(v / nf, 0)}/mois</div>` : ""}</td><td class="n ${g == null || Math.abs(g) < 0.5 ? "" : g > 0 ? "pos" : "neg"}">${g == null || !p ? "–" : sgn(g)}</td><td class="hide-s" style="width:18%"><div class="mini"><i style="width:${w}%;background:${TCOL[t]}"></i></div></td></tr>`;
-    }).join("");
-    rows += `<tr class="sum"><td>Total ${TYPES[t].toLowerCase()}</td><td class="n">${eur(pr[t], 0)}</td><td class="n">${eur(tv, 0)}</td><td class="n">${tp ? sgn(good(t, tv, tp)) : "–"}</td><td class="hide-s"></td></tr>`;
+      const over = (t === "fix" || t === "var") && p > 0 && v > p;
+      const w = p > 0 && v != null ? Math.min(100, Math.max(0, v) / p * 100) : (v ? 100 : 0);
+      const right = UI.editPrev ? `<input class="in" inputmode="decimal" id="pv-${i}" data-pv="${esc(r.nom)}" value="${raw == null || raw === "" ? "" : String(raw).replace(".", ",")}" placeholder="${isAbo ? "auto " + C.aboMensuel(S.abos).toLocaleString("fr-FR") : "0"}" aria-label="Prévu mensuel ${esc(r.nom)}">`
+        : `<span class="n"><b>${eur(v, 0)}</b> <span class="mut">/ ${p ? eur(p, 0) : "–"}</span>${g != null && Math.abs(g) >= 0.5 ? `<em class="chip ${g > 0 ? "pos" : "neg"}">${sgn(g)}</em>` : ""}</span>`;
+      return `<div class="prow b">${av(r.nom)}<span class="pn"><button class="lk" data-filter="${esc(r.nom)}" data-fm="${j == null ? y : y + "-" + pad(j + 1)}">${esc(r.nom)}</button>${isAbo ? ' <span class="tag">auto</span>' : ""}${j == null && nf && v ? `<span class="mut sub">${eur(v / nf, 0)} / mois en moyenne</span>` : ""}</span>${right}${UI.editPrev ? "" : `<span class="pbar"><i style="width:${w.toFixed(1)}%;background:${over ? "var(--neg)" : TCOL[t]}"></i></span>`}</div>`;
+    }).join("") + "</div>";
   }
   const grid = `<details style="margin-top:28px"><summary style="cursor:pointer;font-weight:700">Grille mois par mois ${y}</summary><div class="scroll"><table class="t grid12"><thead><tr><th>Poste</th>${MC.map(c => `<th class="n">${c}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>${["rev", "fix", "var", "epa"].map(t => `<tr class="sec"><td colspan="14">${TYPES[t]}</td></tr>` + B.rows.filter(r => r.type === t).map(r => `<tr><td style="white-space:nowrap">${esc(r.nom)}</td>${r.m.map(v => `<td class="n">${v == null ? "" : Math.round(v).toLocaleString("fr-FR")}</td>`).join("")}<td class="n"><b>${Math.round(r.m.reduce((a, v) => a + (v || 0), 0)).toLocaleString("fr-FR")}</b></td></tr>`).join("")).join("")}
    <tr class="sum"><td>Solde non affecté</td>${B.solde.map((v, k) => `<td class="n ${v < 0 ? "neg" : ""}">${B.filled[k] ? Math.round(v).toLocaleString("fr-FR") : ""}</td>`).join("")}<td class="n">${Math.round(B.solde.reduce((a, b) => a + b, 0)).toLocaleString("fr-FR")}</td></tr></tbody></table></div></details>`;
@@ -497,8 +561,8 @@ function vBudget() {
    <div class="kpi"><small>Solde non affecté</small><b class="${so < 0 ? "neg" : ""}">${eur(so, 0)}</b><small>prévu ${eur(psol * pfac, 0)}</small></div>
   </div>
   ${UI.editPrev ? `<p class="banner" style="display:block">Prévus mensuels ${y}. Laisse Abonnements vide pour le calculer depuis tes abonnements actifs. Les totaux se mettent à jour en touchant Terminer. ${ys.includes(String(+y - 1)) ? `<button class="btn" id="bcopy">Reprendre les prévus de ${+y - 1}</button>` : ""}</p>` : ""}
-  <div class="scroll"><table class="t"><thead><tr><th>Poste</th><th class="n">Prévu/mois</th><th class="n">${j == null ? "Total " + y : "Réel"}</th><th class="n">Écart${j == null && nf ? ` (${nf} mois)` : ""}</th><th class="hide-s"></th></tr></thead><tbody>${rows}</tbody></table></div>
-  <p class="mut" style="font-size:14px">Écart positif = mieux que prévu. Quand un mois n'a encore aucune opération, les charges fixes reprennent leur prévu.</p>
+  <div class="bgrid">${secs}</div>
+  <p class="mut" style="font-size:14px">${j == null && nf ? `Prévus multipliés par ${nf} mois renseignés. ` : ""}Pastille verte = mieux que prévu. Quand un mois n'a encore aucune opération, les charges fixes reprennent leur prévu.</p>
   ${grid}`;
 }
 
@@ -520,12 +584,14 @@ function vOps() {
   const months = [...new Set(S.ops.map(o => o.d.slice(0, 7)))].sort().reverse();
   const yrs = [...new Set(months.map(m => m.slice(0, 4)))];
   const inS = list.reduce((a, i) => a + (S.ops[i].amt > 0 ? S.ops[i].amt : 0), 0), outS = list.reduce((a, i) => a + (S.ops[i].amt < 0 ? S.ops[i].amt : 0), 0);
-  const typeOf = p => p === C.A_CLASSER ? "warn" : ptype(p);
-  const rows = list.slice(0, f.n).map(i => {
-    const o = S.ops[i], p = CLS[i], t = typeOf(p);
-    const dc = t === "rev" ? "var(--rev)" : t === "fix" || t === "var" ? "var(--dep)" : t === "epa" ? "var(--epa)" : t === "warn" ? "var(--neg)" : "var(--line)";
-    return `<button class="op" data-op="${i}"><span class="d">${dFR(o.d)}${o.d.slice(0, 4) !== thisMonth().slice(0, 4) ? "<br>" + o.d.slice(2, 4) : ""}</span><span class="l">${esc(o.lib || "(sans libellé)")}</span><span class="n a ${o.amt > 0 ? "pos" : ""}">${sgn(o.amt, 2)}</span><span class="c"><span class="dot" style="background:${dc};flex:none"></span><span class="pn">${esc(p)}${p === C.AUTRE ? " · " + esc(o.acc) : ""}</span>${o.forced ? '<span class="tag">manuel</span>' : ""}</span></button>`;
-  }).join("");
+  const shown = list.slice(0, f.n), dayTot = {};
+  for (const i of list) { const d = S.ops[i].d; dayTot[d] = (dayTot[d] || 0) + S.ops[i].amt; }
+  let rows = "", cur = "";
+  for (const i of shown) {
+    const o = S.ops[i], p = CLS[i];
+    if (o.d !== cur) { cur = o.d; rows += `<div class="dayh"><span>${dayName(o.d)}</span><span class="n">${sgn(C.r2(dayTot[o.d]), 2)}</span></div>`; }
+    rows += `<button class="op" data-op="${i}">${av(p)}<span class="l">${esc(o.lib || "(sans libellé)")}</span><span class="n a ${o.amt > 0 ? "pos" : ""}">${sgn(o.amt, 2)}</span><span class="c"><span class="pn">${esc(p)}${p === C.AUTRE ? " · " + esc(o.acc) : ""}</span>${o.forced ? '<span class="tag">manuel</span>' : ""}</span></button>`;
+  }
   return `<div class="hd"><h1>Opérations</h1><div class="ctl"><label class="btn p filebtn">Importer un CSV<input type="file" id="csvf" accept=".csv,text/csv,text/plain"></label></div></div>
   ${nac ? `<p class="banner"><span><b>${nac} opération${nac > 1 ? "s" : ""} à classer.</b> Touche une opération pour choisir son poste ou créer une règle.</span>${f.p !== C.A_CLASSER ? '<button class="btn" id="showac">Les afficher</button>' : ""}</p>` : ""}
   <div class="filters">
@@ -595,14 +661,14 @@ async function onCSV(file) {
 const relMonth = () => { const ms = C.releveMonths(S); return UI.rel || ms[ms.length - 1] || addM(thisMonth(), -1); };
 function pHead(m) {
   const ms = C.releveMonths(S), P = C.patri(S, m), cur = C.patriSerie(S).find(x => x.m === m), prevM = ms.filter(x => x < m).pop();
-  const opts = [...new Set([...ms, m])].sort().reverse().map(x => `<option value="${x}"${x === m ? " selected" : ""}>${mName(x)}${S.releves[x] ? "" : " (nouveau)"}</option>`).join("");
-  return `<div class="hd"><h1>Patrimoine net : ${eur(P.net, 0)}</h1><div class="ctl"><select class="sel" id="pmonth" aria-label="Relevé">${opts}</select><input class="in" type="month" id="pnew" aria-label="Nouveau relevé" style="width:auto" title="Nouveau relevé"><button class="btn p" data-clstart="">Assistant de clôture</button></div></div>
+  const nxt = ms.length ? addM(ms[ms.length - 1], 1) : null, opts = [...new Set([...ms, m, ...(nxt && nxt <= thisMonth() ? [nxt] : [])])].sort().reverse().map(x => `<option value="${x}"${x === m ? " selected" : ""}>${mName(x)}${S.releves[x] ? "" : " (nouveau)"}</option>`).join("");
+  return `<div class="hd"><h1>Patrimoine net : ${eur(P.net, 0)}</h1><div class="ctl"><select class="sel" id="pmonth" aria-label="Relevé">${opts}</select><button class="btn p" data-clstart="">Assistant de clôture</button></div></div>
   <div class="kpis">
    <div class="kpi"><small><span class="dot" style="background:var(--rev)"></span>Liquidités</small><b>${eur(P.liq, 0)}</b><small>${mName(m)}</small></div>
    <div class="kpi"><small><span class="dot" style="background:var(--epa)"></span>Placements</small><b>${eur(P.pla, 0)}</b><small>dettes ${eur(P.det, 0)}</small></div>
    <div class="kpi"><small>Patrimoine financier</small><b>${eur(P.fin, 0)}</b><small>hors biens</small></div>
    <div class="kpi"><small>Épargne constatée</small><b class="${cur && cur.epargne < 0 ? "neg" : ""}">${cur && cur.epargne != null ? sgn(cur.epargne) : "–"}</b><small>${prevM ? "depuis " + MOIS[+prevM.slice(5, 7) - 1] : "premier relevé"}</small></div>
-  </div>`;
+  </div>${compoBar(P)}`;
 }
 function pPea(m) {
   const pea = C.peaSerie(S, "i5"), pm = pea.find(x => x.m === m) || {};
@@ -629,7 +695,7 @@ function vPatri() {
     <div class="mut" style="font-size:14px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>${o.date ? `Pour ${MOIS[+o.date.slice(5, 7) - 1]} ${o.date.slice(0, 4)}` : "Sans date"}${mois > 0 && reste ? ` · ${eur(reste / mois, 0)} par mois` : ""}</span><span><button class="btn" style="min-height:34px" data-oedit="${k}">Modifier</button></span></div></div>`;
   }).join("");
   return `<div id="phead">${pHead(m)}</div>
-  <div class="legend"><span><span class="dot" style="background:var(--rev)"></span>Liquidités</span><span><span class="dot" style="background:var(--epa)"></span>Placements</span><span><span class="dot" style="background:var(--bie)"></span>Biens</span><span>Chiffre au-dessus : patrimoine net</span></div>
+  <p class="mut" style="font-size:14px;margin:18px 0 0">Évolution par relevé, chiffre au-dessus : patrimoine net</p>
   <div class="fig" style="min-height:230px"><svg data-chart="patri" role="img" aria-label="Évolution du patrimoine par relevé"></svg></div>
   ${ms.length < 2 ? '<p class="mut" style="font-size:14px">Saisis un relevé à chaque fin de mois pour voir l\'évolution et l\'épargne réellement constatée.</p>' : ""}
   <div class="grid2">
@@ -794,7 +860,7 @@ function vCloture() {
       <div class="card"><div class="mut">${dFull(o.d)}</div><div style="font-size:20px;font-weight:700;margin-top:2px;overflow-wrap:anywhere">${esc(o.lib || "(sans libellé)")}</div><div class="big ${o.amt > 0 ? "pos" : ""}" style="text-align:left;min-height:0;margin-top:4px">${sgn(o.amt, 2)}</div>
       <details><summary class="mut" style="font-size:14px">Texte complet</summary><code>${esc(o.txt)}</code></details></div>
       <p style="margin:18px 0 0;font-weight:700">Dans quel poste ?</p>
-      <div class="pchips">${top.map(p => `<button data-clpick="${esc(p)}" data-cli="${i}">${esc(p)}</button>`).join("")}</div>
+      <div class="pchips">${top.map(p => `<button data-clpick="${esc(p)}" data-cli="${i}">${av(p, "sm")}<span>${esc(p)}</span></button>`).join("")}</div>
       <select class="sel" id="clother" data-cli="${i}" style="width:100%;margin-top:10px" aria-label="Autre poste"><option value="">Autre poste…</option>${posteOpts("")}</select>
       <label class="chk"><input type="checkbox" id="clrule" checked><span>Créer une règle pour classer automatiquement les prochaines</span></label>
       <label for="clkw" class="mut" style="display:block;font-size:14px;margin:8px 0 4px">Mot-clé de la règle</label><input class="in" id="clkw" value="${esc(o.lib.toUpperCase().trim())}" autocapitalize="characters">
