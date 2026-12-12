@@ -365,6 +365,7 @@ function render() {
   el.innerHTML = ({ accueil: vAccueil, budget: vBudget, operations: vOps, patrimoine: vPatri, reglages: vReglages, cloture: vCloture })[v]();
   el.querySelectorAll("svg[data-chart]").forEach(s => { s._draw = CHARTS[s.dataset.chart].bind(null, s); RO.observe(s); });
   if (v === "cloture") clAfterRender();
+  if (UI.focus) { const id = UI.focus; UI.focus = null; setTimeout(() => { const t = document.getElementById(id); if (!t) return; t.scrollIntoView({ block: "center", behavior: "smooth" }); const box = t.closest(".fld,tr,.prow") || t; box.classList.remove("flash"); void box.offsetWidth; box.classList.add("flash"); if (!TOUCH) t.focus({ preventScroll: true }); }, 80); }
 }
 function go(v) { if (location.hash !== "#" + v) location.hash = v; else render(); window.scrollTo(0, 0); }
 
@@ -487,14 +488,14 @@ function vAccueil() {
   const al = [];
   const nac = S.ops.reduce((n, o, i) => n + (CLS[i] === C.A_CLASSER && o.d.startsWith(m) ? 1 : 0), 0);
   const nacAll = CLS.filter(p => p === C.A_CLASSER).length;
-  if (nac) al.push(["warn", `<a href="#operations" data-filter="${C.A_CLASSER}" data-fm="${m}">${nac} opération${nac > 1 ? "s" : ""} à classer</a> en ${MOIS[j]}`]);
-  else if (nacAll) al.push(["info", `<a href="#operations" data-filter="${C.A_CLASSER}" data-fm="">${nacAll} opération${nacAll > 1 ? "s" : ""} à classer</a> sur d'autres mois`]);
-  if (has && sol < 0) al.push(["bad", `Mois dans le rouge : solde non affecté de ${sgn(sol, 2)}`]);
-  deps.filter(d => d.t === "var" && d.p > 0 && d.v > d.p).slice(0, 3).forEach(d => al.push(["warn", `${esc(d.nom)} : ${eur(d.v, 0)} pour ${eur(d.p, 0)} prévus`]));
+  if (nac) al.push(["warn", `<b>${nac} opération${nac > 1 ? "s" : ""} à classer</b> en ${MOIS[j]}`, `data-filter="${C.A_CLASSER}" data-fm="${m}"`]);
+  else if (nacAll) al.push(["info", `<b>${nacAll} opération${nacAll > 1 ? "s" : ""} à classer</b> sur d'autres mois`, `data-filter="${C.A_CLASSER}" data-fm=""`]);
+  if (has && sol < 0) al.push(["bad", `<b>Mois dans le rouge</b> : solde non affecté de ${sgn(sol, 2)}`, `data-budm="${m}"`]);
+  deps.filter(d => d.t === "var" && d.p > 0 && d.v > d.p).slice(0, 3).forEach(d => al.push(["warn", `<b>${esc(d.nom)}</b> : ${eur(d.v, 0)} pour ${eur(d.p, 0)} prévus`, `data-filter="${esc(d.nom)}" data-fm="${m}"`]));
   const lastRel = C.releveMonths(S).pop();
-  if (lastRel && (S.releves[lastRel] || {}).i5 && S.peaVers[lastRel] == null) al.push(["info", `<a href="#patrimoine" data-rel="${lastRel}">Versements cumulés du PEA</a> à renseigner pour suivre ta plus-value`]);
+  if (lastRel && (S.releves[lastRel] || {}).i5 && S.peaVers[lastRel] == null) al.push(["info", `<b>Versements cumulés du PEA</b> à renseigner pour suivre ta plus-value`, `data-rel="${lastRel}" data-focus="peav"`]);
   const t0 = todayISO();
-  S.abos.filter(a => a.actif && a.echeance).forEach(a => { const dd = (new Date(a.echeance + "T12:00") - new Date(t0 + "T12:00")) / 864e5; if (dd >= 0 && dd <= 30) al.push(["info", `Échéance ${esc(a.nom)} le ${dFull(a.echeance)} (${eur(a.prix)})`]); });
+  S.abos.forEach((a, k) => { if (!a.actif || !a.echeance) return; const dd = (new Date(a.echeance + "T12:00") - new Date(t0 + "T12:00")) / 864e5; if (dd >= 0 && dd <= 30) al.push(["info", `<b>Échéance ${esc(a.nom)}</b> le ${dFull(a.echeance)} (${eur(a.prix)})`, `data-goto="reglages" data-focus="a-${k}"`]); });
   if (!al.length) al.push(["ok", "Rien à signaler ce mois-ci."]);
   const ser = C.patriSerie(S), lp = ser[ser.length - 1];
   const deps12 = []; for (let k = 0; k < 12; k++) { const mm = addM(m, -k), BB = bud(mm.slice(0, 4)), jj = +mm.slice(5, 7) - 1; if (BB.nops[jj]) deps12.push(BB.dep[jj]); }
@@ -515,7 +516,7 @@ function vAccueil() {
   <div class="grid2">
    <div class="blk"><h2>Où est parti l'argent en ${MOIS[j]}</h2><p class="mut" style="margin:-6px 0 6px;font-size:14px">Réel / prévu. Vert : dans le prévu, rouge : dépassé. Le trait marque le prévu.</p>${depRows || '<p class="mut">Aucune dépense.</p>'}${nothing.length ? `<p class="mut" style="font-size:14px;margin-top:10px">Rien encore ce mois pour : ${nothing.map(esc).join(", ")}.</p>` : ""}</div>
    <div>
-    <div class="blk"><h2>À regarder</h2>${al.map(([i, t]) => `<div class="alert">${ICON[i]}<div>${t}</div></div>`).join("")}</div>
+    <div class="blk"><h2>À regarder</h2>${al.map(([i, t, act]) => act ? `<button class="alert go" ${act}>${ICON[i]}<span>${t}</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>` : `<div class="alert">${ICON[i]}<span>${t}</span></div>`).join("")}</div>
     <div class="blk"><h2>Patrimoine</h2>${lp ? `<div class="kpis two"><div class="kpi"><small>Net (${MC[+lp.m.slice(5, 7) - 1]} ${lp.m.slice(0, 4)})</small><b>${eur(lp.net, 0)}</b></div><div class="kpi"><small>Financier</small><b>${eur(lp.fin, 0)}</b></div></div>${compoBar(lp)}
       ${prec != null ? `<p style="margin:16px 0 0"><b>${prec.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} mois</b> de dépenses couverts par tes liquidités <span class="mut">(objectif 3 à 6)</span></p><div class="gauge"><span style="left:25%;width:25%"></span><i style="left:calc(${Math.min(prec, 12) / 12 * 100}% - 2px)"></i></div><div class="mut" style="display:flex;justify-content:space-between;font-size:12px"><span>0</span><span>6 mois</span><span>12+</span></div>` : ""}` : `<p class="mut">Aucun relevé. <a href="#patrimoine">Saisir un relevé</a></p>`}</div>
     <div class="blk"><h2>Abonnements</h2><div class="prow static">${av(C.ABO_POSTE)}<span class="pn"><b>${eur(abo)}</b> par mois</span><span class="n mut">${eur(abo * 12, 0)} / an</span></div><p class="mut" style="font-size:14px;margin:6px 0 0">${nab} abonnement${nab > 1 ? "s" : ""} actif${nab > 1 ? "s" : ""}</p></div>
@@ -730,7 +731,7 @@ function vReglages() {
   const tracked = S.ops.filter(o => C.up(o.acc) === comp).map(o => C.up(o.txt || o.lib));
   const rules = S.rules.map((r, i) => ({ r, i })).filter(x => !q || C.up(x.r.kw).includes(q) || C.up(x.r.poste).includes(q)).reverse();
   const rrows = rules.map(({ r, i }) => { const n = tracked.reduce((a, t) => a + (t.includes(C.up(r.kw)) ? 1 : 0), 0); return `<tr><td class="mut n">${i + 1}</td><td><b>${esc(r.kw)}</b></td><td>${esc(r.poste)}</td><td class="n">${n}</td><td class="n"><button class="btn" style="min-height:36px;padding:0 10px" data-rdel="${i}" aria-label="Supprimer la règle ${esc(r.kw)}">Suppr.</button></td></tr>`; }).join("");
-  const abos = S.abos.map((a, i) => `<tr><td><input class="in" data-abo="${i}" data-f="nom" value="${esc(a.nom)}" aria-label="Nom" style="min-width:8em"></td><td><input class="in" data-abo="${i}" data-f="prix" inputmode="decimal" value="${String(a.prix ?? "").replace(".", ",")}" style="width:6em;text-align:right" aria-label="Prix"></td><td><select class="sel" data-abo="${i}" data-f="freq" aria-label="Fréquence">${FREQS.map(f => `<option${f === a.freq ? " selected" : ""}>${f}</option>`).join("")}</select></td><td><input class="in" type="date" data-abo="${i}" data-f="echeance" value="${esc(a.echeance || "")}" aria-label="Échéance" style="width:auto"></td><td style="text-align:center"><input type="checkbox" data-abo="${i}" data-f="actif"${a.actif ? " checked" : ""} aria-label="Actif" style="width:20px;height:20px"></td><td><button class="btn" style="min-height:36px;padding:0 10px" data-adel="${i}">Suppr.</button></td></tr>`).join("");
+  const abos = S.abos.map((a, i) => `<tr><td><input class="in" id="a-${i}" data-abo="${i}" data-f="nom" value="${esc(a.nom)}" aria-label="Nom" style="min-width:8em"></td><td><input class="in" data-abo="${i}" data-f="prix" inputmode="decimal" value="${String(a.prix ?? "").replace(".", ",")}" style="width:6em;text-align:right" aria-label="Prix"></td><td><select class="sel" data-abo="${i}" data-f="freq" aria-label="Fréquence">${FREQS.map(f => `<option${f === a.freq ? " selected" : ""}>${f}</option>`).join("")}</select></td><td><input class="in" type="date" data-abo="${i}" data-f="echeance" value="${esc(a.echeance || "")}" aria-label="Échéance" style="width:auto"></td><td style="text-align:center"><input type="checkbox" data-abo="${i}" data-f="actif"${a.actif ? " checked" : ""} aria-label="Actif" style="width:20px;height:20px"></td><td><button class="btn" style="min-height:36px;padding:0 10px" data-adel="${i}">Suppr.</button></td></tr>`).join("");
   return `<div class="hd"><h1>Réglages</h1></div>
   <div class="grid2" style="margin-top:0">
    <div>
@@ -738,7 +739,7 @@ function vReglages() {
      <div class="form" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:center"><input class="in" id="nkw" placeholder="Mot-clé (ex. LIDL)" autocapitalize="characters" aria-label="Nouveau mot-clé"><select class="sel" id="npo" aria-label="Poste">${posteOpts("")}</select><button class="btn p" id="radd">Ajouter</button></div>
      <input class="in" type="search" id="rq" placeholder="Filtrer les ${S.rules.length} règles" value="${esc(UI.rq)}" style="margin-top:10px" aria-label="Filtrer les règles">
      <div class="scroll" style="max-height:520px;overflow-y:auto;margin-top:6px"><table class="t"><thead><tr><th class="n">#</th><th>Mot-clé</th><th>Poste</th><th class="n">Opér.</th><th></th></tr></thead><tbody>${rrows}</tbody></table></div></div>
-    <div class="blk"><h2>Abonnements</h2><p class="mut" style="margin:-6px 0 10px;font-size:14px"><span id="abotot">${eur(C.aboMensuel(S.abos))}</span> par mois en équivalent mensuel. Ce total sert de prévu pour le poste Abonnements.</p>
+    <div class="blk" id="abos"><h2>Abonnements</h2><p class="mut" style="margin:-6px 0 10px;font-size:14px"><span id="abotot">${eur(C.aboMensuel(S.abos))}</span> par mois en équivalent mensuel. Ce total sert de prévu pour le poste Abonnements.</p>
      <div class="scroll"><table class="t"><thead><tr><th>Nom</th><th class="n">Prix</th><th>Fréquence</th><th>Échéance</th><th>Actif</th><th></th></tr></thead><tbody>${abos}</tbody></table></div>
      <div class="row"><button class="btn" id="aadd">Ajouter un abonnement</button></div></div>
    </div>
@@ -988,7 +989,10 @@ $("#app").addEventListener("click", async e => {
   if (d.go) return go(d.go);
   if (d.mnav) { const m = addM(UI.month || defMonth(), +d.mnav); UI.month = m; return render(); }
   if (d.filter != null) { e.preventDefault(); UI.ops = { m: d.fm || "", p: d.filter, q: "", other: d.filter === C.AUTRE, n: 80 }; return go("operations"); }
+  if (d.focus) UI.focus = d.focus;
   if (d.rel) { e.preventDefault(); UI.rel = d.rel; return go("patrimoine"); }
+  if (d.budm) { UI.year = d.budm.slice(0, 4); UI.bm = +d.budm.slice(5, 7) - 1; return go("budget"); }
+  if (d.goto) return go(d.goto);
   if (d.bm != null) { UI.bm = d.bm === "" ? null : +d.bm; return render(); }
   if (d.op != null) return opDialog(+d.op);
   if (d.oedit != null) return objDialog(+d.oedit);
