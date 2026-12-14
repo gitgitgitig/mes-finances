@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Finances"><meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">
 <title>Mes finances</title>
-<meta name="fin-build" content="20261213-002750">
+<meta name="fin-build" content="20261214-160836">
 <style>
 /* VOICE work: a private money tool, calm, dense and exact
    IDEA a bank statement booklet: ruled rows, right-aligned figures, one finding per page
@@ -47,8 +47,9 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer}:focus-visi
 .stat{margin-left:auto;font-size:14px;color:var(--mut);display:flex;align-items:center;gap:6px;white-space:nowrap}
 .stat i{width:8px;height:8px;border-radius:50%;background:var(--mut)}.stat[data-s=saved] i{background:var(--epa)}.stat[data-s=error] i,.stat[data-s=conflict] i{background:var(--neg)}.stat[data-s=saving] i,.stat[data-s=pending] i{background:var(--dep)}
 .lockb{min-height:40px;padding:0 12px}
-.bnav{display:none}
-@media(max-width:760px){.tabs{display:none}.bnav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+.bnav{display:none}.gearb{display:none}
+@media(max-width:760px){.gearb:not([hidden]){display:grid;place-items:center;width:44px;height:44px;border-radius:12px;color:var(--ink);margin-left:2px}.gearb svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.gearb[aria-current=page]{background:var(--soft)}.lockb{display:none!important}}
+@media(max-width:760px){.tabs{display:none}.bnav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
 .bnav a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 6px;font-size:12px;font-weight:600;color:var(--mut);text-decoration:none}.bnav a[aria-current=page]{color:var(--ink)}
 .bnav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;padding:3px 16px;border-radius:14px;box-sizing:content-box;transition:background .2s}.bnav a[aria-current=page] svg{background:var(--soft)}
 body.in-app{padding-bottom:76px}.stat span{display:none}}
@@ -58,6 +59,7 @@ body.in-app{padding-bottom:76px}.stat span{display:none}}
   <nav class="tabs" id="tabs" hidden><a href="#accueil">Accueil</a><a href="#budget">Budget</a><a href="#operations">Opérations</a><a href="#patrimoine">Patrimoine</a><a href="#reglages">Réglages</a></nav>
   <div class="stat" id="stat" hidden><i></i><span id="statT"></span></div>
   <button class="btn lockb" id="lockB" hidden>Verrouiller</button>
+  <a class="gearb" id="gearB" href="#reglages" aria-label="Réglages" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h3M13 17h7"/><circle cx="16" cy="7" r="2.5"/><circle cx="10" cy="17" r="2.5"/></svg></a>
 </div></header>
 
 <style>
@@ -107,11 +109,25 @@ button.prow{cursor:pointer}button.prow:hover{background:var(--soft)}
 @media(max-width:860px){.bgrid{grid-template-columns:minmax(0,1fr)}}
 .bhead{display:flex;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;align-items:baseline;border-bottom:2px solid var(--ink);padding:16px 0 8px;font-weight:800;font-size:17px}
 .bhead .n{font-size:15px;font-weight:400}
+.clmore summary{cursor:pointer;font-weight:600;padding:4px 0}.clmore[open] summary{margin-bottom:6px}
+button.bhead{width:100%;background:none;border:0;border-bottom:2px solid var(--ink);color:inherit;font-family:inherit;text-align:left;cursor:pointer}
+.bchev{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px;margin-left:6px;transition:transform .2s}.bhead[aria-expanded=true] .bchev{transform:rotate(180deg)}
+.morelk{display:block;margin:6px 0 2px;padding:8px 0;min-height:36px;background:none;border:0;font:inherit;font-size:14px;color:var(--mut);font-weight:600;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px;cursor:pointer;text-align:left}
 @media(max-width:600px){.prow.b{grid-template-columns:36px minmax(0,1fr)}.prow.b .av{grid-row:1/4;align-self:start;margin-top:2px}.prow.b>.n{grid-column:2;text-align:left}.prow.b .in{grid-column:2;justify-self:start}.hero{margin-inline:-6px;border-radius:22px}.hero .hd .ctl{width:100%}.hero .hd .ctl .sel{flex:1}}
 .sugbox{border:1px solid color-mix(in srgb,var(--rev) 35%,var(--bg));background:color-mix(in srgb,var(--rev) 6%,var(--bg));border-radius:14px;padding:12px 14px 4px;margin:4px 0 14px}
 .sugbox .prow:last-child{border-bottom:0}
 .sugbox .prow{grid-template-columns:36px minmax(0,1fr)}.sugbox .prow>.row,.sugbox .prow>.btn{grid-column:2;justify-self:start;margin-top:4px}.sugbox .pn,.sugbox .sub{white-space:normal}
 .sheet .chips{flex-wrap:wrap}
+.trlist{display:grid;gap:10px;margin-top:12px}
+.tri{border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--bg)}
+.tri .trh{display:flex;gap:10px;align-items:center}.tri .trh .pn{flex:1;min-width:0}.tri .trh .pn b{display:block;overflow-wrap:anywhere;line-height:1.25}
+.tri .sub{display:block;font-size:13px;margin-top:2px}.tri .trh>.n{white-space:nowrap}
+.tri .trs{display:flex;gap:8px;margin-top:10px}.tri .trs .sel{flex:1;min-width:0}.tri .trs .btn{flex:none}
+.trf{display:flex;align-items:center;gap:8px;margin-top:6px}.trf .trw{flex:1;margin:0}.trskip{background:none;border:0;color:var(--mut);font:inherit;font-size:13px;text-decoration:underline;padding:4px 2px;min-height:32px;cursor:pointer;flex:none}
+.trw{margin:8px 0 0;font-size:13px;line-height:1.3;display:flex;align-items:center;gap:6px;color:var(--mut)}
+.trw i{width:8px;height:8px;border-radius:50%;flex:none;background:var(--line)}
+.trw.sur i{background:var(--ok)}.trw.prob i{background:#e0a030}.trw.cl i{background:#c8794e}.trw.man i{background:var(--ink)}.trw.inc{color:var(--neg)}.trw.inc i{background:var(--neg)}
+.pchips button.sugg{border-color:var(--ok);box-shadow:inset 0 0 0 1px var(--ok)}.pchips button small{display:block;font-size:12px;color:var(--mut);font-weight:500}
 .sglist{margin-top:10px}.sghead{font-weight:800;padding:14px 0 6px;border-bottom:2px solid var(--ink)}
 .sg{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 .sg input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:var(--ink)}.sg .pn{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
@@ -210,7 +226,6 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}
   <a href="#budget"><svg viewBox="0 0 24 24"><path d="M5 20v-8M12 20V5M19 20v-5"/></svg>Budget</a>
   <a href="#operations"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Opérations</a>
   <a href="#patrimoine"><svg viewBox="0 0 24 24"><path d="M12 3 3 7.5 12 12l9-4.5zM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></svg>Patrimoine</a>
-  <a href="#reglages"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h3M13 17h7"/><circle cx="16" cy="7" r="2.5"/><circle cx="10" cy="17" r="2.5"/></svg>Réglages</a>
 </nav>
 
 <style>
@@ -230,6 +245,6 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}
 
 <script src="supabase.js"></script>
 <script src="config.js"></script>
-<script src="app.js?v=20261213-002750"></script>
+<script src="app.js?v=20261214-160836"></script>
 </body>
 </html>

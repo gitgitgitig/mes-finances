@@ -1,6 +1,6 @@
-/* Mes finances : version 20261213-002750 (fichier unique : moteur, chiffrement, interface) */
+/* Mes finances : version 20261214-160836 (fichier unique : moteur, chiffrement, interface) */
 {
-const BUILD = "20261213-002750";
+const BUILD = "20261214-160836";
 const CORE = (() => {
   const HB_DEFAULT = "Hors budget (virement / exceptionnel)";
   const A_CLASSER = "À classer";
@@ -308,7 +308,175 @@ const CORE = (() => {
     return { fresh: fresh.sort((a, b) => b.prix - a.prix), changes };
   }
 
-  return { addMonth, addDays, suggestPrevus, detectAbos, evalExpr, opParts, toN26, HB_DEFAULT, A_CLASSER, AUTRE, ABO_POSTE, FREQ, r2, up, pad, ym, aboMensuel, compileRules, posteAuto, classify, prevuOf, budget, releveMonths, patri, patriSerie, peaSerie, parseCSV, csvToOps, opKey, dedupe };
+  /* ---------- classement assisté (local) ---------- */
+  const deacc = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const STOPW = new Set("CB CARTE CARD PAIEMENT PAIEMT PAYMENT ACHAT ACHATS PRLV PRELEVEMENT PRELEVMT SEPA VIR VIREMENT VIRT INST INSTANTANE RECU EMIS RETRAIT DAB FACTURE FACT EUR EURO EUROS SARL SAS SASU EURL SA SNC SCI ETS STE SOC M MR MME MLLE MM DE DU DES LA LE LES L D ET AU AUX EN SUR PAR POUR A THE OF AND PAYPAL SUMUP ZETTLE IZETTLE SQ STRIPE LYF PAYLIB".split(" "));
+  const GENERIC = new Set("SUPER HYPER MARCHE CAFE BAR RESTAURANT RESTO BOULANGERIE PATISSERIE PHARMACIE STATION GARAGE HOTEL CHEZ BRASSERIE PIZZERIA CABINET DR DOCTEUR AGENCE SOCIETE BOUCHERIE TABAC EPICERIE MAISON SAINT ST PARKING CENTRE MAGASIN BOUTIQUE AUTO LAVAGE CAVE BISTRO".split(" "));
+  // Tokens of a label: original (for rules) + normalized (for matching)
+  function libToks(lib) {
+    const raw = up(lib).replace(/\d{1,2}[\/.-]\d{1,2}([\/.-]\d{2,4})?/g, " ").split(/[^\p{L}\p{N}&'*]+/u);
+    const out = [];
+    for (const w of raw) {
+      if (!w) continue;
+      const n = deacc(w).replace(/[^A-Z&]/g, "");
+      if (/\d/.test(w) || n.length < 2 || STOPW.has(n)) continue;
+      out.push({ w, n });
+    }
+    return out;
+  }
+  function merchantKey(o) {
+    const t = libToks(o.lib);
+    if (!t.length) return up(o.lib).trim() || "(SANS LIBELLÉ)";
+    const n = t.map(x => x.n);
+    for (const [ws] of DICO_ENTRIES) if (ws.length > 1 && matchAt(n, ws, 0)) return ws.join(" ");
+    let k = (GENERIC.has(n[0]) || n[0].length < 4) && n[1] ? n[0] + " " + n[1] : n[0];
+    const cat = n.slice(k.split(" ").length).find(w => ANYWHERE.has(w));
+    return cat ? k + " " + cat : k;
+  }
+  const opKind = o => { const p = String(o.txt || "").split(","); return deacc(up(p[2] || "")).replace(/[^A-Z ]/g, "").trim(); };
+
+  // Built-in list of common French merchants → kind of poste
+  const DICO = {
+    courses: "LIDL ALDI CRF LECLERC CARREFOUR AUCHAN INTERMARCHE ITM SUPER_U HYPER_U MARCHE_U SYSTEME_U U_EXPRESS CASINO MONOPRIX FRANPRIX NETTO LEADER_PRICE CORA MATCH SIMPLY SPAR VIVAL PICARD GRAND_FRAIS BIOCOOP NATURALIA LA_VIE_CLAIRE NORMA PROXI COCCINELLE METRO KAUFLAND REWE EDEKA PENNY BOUCHERIE FROMAGERIE PRIMEUR EPICERIE SUPERMARCHE HYPERMARCHE BOULANGERIE PATISSERIE BIOMONDE THIRIET",
+    carbu: "TOTAL TOTALENERGIES UBR ESSO SHELL BP AVIA AGIP ENI DYNEFF STATION CARBURANT CARBURANTS SNCF OUIGO TRAINLINE RATP NAVIGO TRANSDEV KEOLIS CTS BLABLACAR UBER BOLT FREENOW TAXI PEAGE SANEF APRR VINCI ASF AUTOROUTE AUTOROUTES PARKING INDIGO EFFIA Q_PARK LIME DOTT IONITY FASTNED ALLEGO CHARGEMAP ELECTRA",
+    vehicule: "NORAUTO FEU_VERT SPEEDY MIDAS POINT_S EUROMASTER CARGLASS SECURITEST AUTOSUR DEKRA OSCARO AUTODOC GARAGE ELEPHANT_BLEU CARROSSERIE PNEUS CONTROLE_TECHNIQUE",
+    resto: "RESTAURANT RESTO BRASSERIE PIZZA PIZZERIA BURGER KEBAB TACOS SUSHI MCDONALD MCDONALDS MC_DONALD MCDO BURGER_KING KFC QUICK SUBWAY DOMINOS PIZZA_HUT FIVE_GUYS STARBUCKS COLUMBUS BRIOCHE_DOREE DELIVEROO UBER_EATS UBEREATS JUST_EAT BAR PUB CAFE BISTRO WINSTUB TRAITEUR CREPERIE FLUNCH BUFFALO_GRILL HIPPOPOTAMUS COURTEPAILLE DEL_ARTE LA_PATACHE",
+    loisirs: "CINEMA PATHE GAUMONT UGC CGR KINEPOLIS FNAC CULTURA DECATHLON INTERSPORT GO_SPORT STEAM PLAYSTATION NINTENDO XBOX EPIC_GAMES BOWLING ESCAPE MUSEE TICKETMASTER LUDOTHEQUE MICROMANIA",
+    vetements: "ZARA H&M KIABI CELIO JULES PRIMARK UNIQLO C&A BERSHKA PULL&BEAR MANGO ZALANDO SHEIN ASOS JD_SPORTS FOOT_LOCKER COURIR SNIPES GEMO LA_HALLE BRICE DEVRED PROMOD NIKE ADIDAS CHAUSSURES BOCAGE ERAM",
+    sante: "PHARMACIE PHARMA DOCTEUR MEDECIN DENTISTE DENTAIRE OPTICIEN OPTIQUE KRYS AFFLELOU OPTICAL_CENTER GRANDOPTICAL LABORATOIRE CLINIQUE HOPITAL KINE KINESITHERAPEUTE OSTEOPATHE DOCTOLIB",
+    abo: "NETFLIX SPOTIFY DEEZER DISNEY CANAL PRIME_VIDEO AMAZON_PRIME APPLE_COM ITUNES YOUTUBE AUDIBLE BASIC_FIT FITNESS_PARK OPENAI CHATGPT ANTHROPIC CLAUDE ADOBE DROPBOX ICLOUD CRUNCHYROLL MOLOTOV",
+    telecom: "ORANGE SOSH SFR RED BOUYGUES BOUYGUES_TELECOM FREE FREE_MOBILE FREEBOX NRJ_MOBILE PRIXTEL CORIOLIS SYMA",
+    energie: "EDF ENGIE ES_ENERGIES VIALIS EKWATEUR ILEK MINT_ENERGIE OHM_ENERGIE VEOLIA SUEZ SAUR GRDF ELECTRICITE",
+    assur: "AXA MAIF MACIF MAAF MATMUT GMF ALLIANZ GROUPAMA GENERALI MMA AVIVA ABEILLE DIRECT_ASSURANCE OLIVIER LEOCARE LUKO ALAN HARMONIE MGEN MUTUELLE ASSURANCE ASSURANCES AG2R MALAKOFF APRIL SWISSLIFE PACIFICA",
+    impots: "DGFIP IMPOT IMPOTS TRESOR_PUBLIC FINANCES_PUBLIQUES AMENDE ANTAI",
+    loyer: "LOYER FONCIA NEXITY CITYA ORPI BAILLEUR",
+    credits: "CETELEM COFIDIS SOFINCO FLOA ONEY FRANFINANCE ECHEANCE_PRET",
+    salaire: "SALAIRE PAIE",
+    aides: "CAF APL POLE_EMPLOI FRANCE_TRAVAIL",
+    rembours: "CPAM AMELI REMBOURSEMENT",
+    cadeaux: "FLEURISTE INTERFLORA SMARTBOX WONDERBOX",
+    voyage: "AIRBNB BOOKING HOTEL IBIS CAMPANILE ACCOR EXPEDIA RYANAIR EASYJET AIR_FRANCE TRANSAVIA VUELING LUFTHANSA EUROWINGS CAMPING CENTER_PARCS EUROPCAR HERTZ SIXT AVIS GITE",
+    divers: "AMAZON AMZN CDISCOUNT ALIEXPRESS TEMU WISH IKEA LEROY_MERLIN CASTORAMA BRICOMARCHE BRICORAMA MR_BRICOLAGE ACTION GIFI NOZ CONFORAMA DARTY BOULANGER LA_POSTE COLISSIMO MONDIAL_RELAY MAXI_ZOO ANIMALIS ZOOPLUS TRUFFAUT JARDILAND BOTANIC MAISONS_DU_MONDE"
+  };
+  const SLOT = { courses: /course|aliment/i, carbu: /carbur|transport/i, vehicule: /entretien|v[ée]hicule/i, resto: /restau|sortie/i, loisirs: /loisir|hobb/i, vetements: /v[êe]tement/i, sante: /sant[ée]/i, abo: /abonnement/i, telecom: /internet|t[ée]l[ée]phone/i, energie: /charges|[ée]lectri|[ée]nergie/i, assur: /assurance/i, impots: /imp[ôo]t/i, loyer: /loyer/i, credits: /cr[ée]dit/i, salaire: /salaire/i, aides: /aide|apl/i, rembours: /rembours/i, cadeaux: /cadeau/i, voyage: /vacances|voyage/i, divers: /divers|impr[ée]vu/i };
+  const DICO_ENTRIES = []; // [tokens[], slot]
+  for (const [slot, s] of Object.entries(DICO)) for (const e of s.split(" ")) DICO_ENTRIES.push([e.replace(/_/g, " ").split(" "), slot]);
+  DICO_ENTRIES.sort((a, b) => b[0].length - a[0].length);
+  function slotPostes(postes) {
+    const m = {};
+    for (const [slot, re] of Object.entries(SLOT)) {
+      const p = postes.find(p => re.test(p.nom) && (slot !== "assur" || p.type === "fix") && (slot !== "credits" || p.type === "fix"));
+      if (p) m[slot] = p.nom;
+    }
+    return m;
+  }
+  // Generic words can be anywhere in the label (or in the reference); brand names must open it
+  const ANYWHERE = new Set("RESTAURANT RESTO BRASSERIE PIZZA PIZZERIA BURGER KEBAB TACOS SUSHI BAR PUB CAFE BISTRO WINSTUB TRAITEUR CREPERIE BOULANGERIE PATISSERIE BOUCHERIE FROMAGERIE PRIMEUR EPICERIE SUPERMARCHE HYPERMARCHE STATION CARBURANT CARBURANTS PEAGE PARKING AUTOROUTE AUTOROUTES TAXI GARAGE CARROSSERIE PNEUS CINEMA BOWLING ESCAPE MUSEE PHARMACIE MEDECIN DOCTEUR DENTISTE DENTAIRE OPTICIEN OPTIQUE LABORATOIRE CLINIQUE HOPITAL KINE KINESITHERAPEUTE OSTEOPATHE MUTUELLE ASSURANCE ASSURANCES IMPOT IMPOTS AMENDE LOYER SALAIRE PAIE REMBOURSEMENT FLEURISTE HOTEL CAMPING GITE CHAUSSURES ELECTRICITE".split(" "));
+  const matchAt = (src, ws, i) => { for (let j = 0; j < ws.length; j++) if (src[i + j] !== ws[j]) return false; return true; };
+  function dicoSlot(o) {
+    const t = libToks(o.lib).map(x => x.n);
+    const ref = libToks(String(o.txt || "").split(",")[3] || "").map(x => x.n);
+    const head = deacc(up(o.lib)).replace(/\d{1,2}[\/.-]\d{1,2}([\/.-]\d{2,4})?/g, " ").replace(/[^A-Z&]+/g, " ").split(" ").filter(w => w && !STOPW.has(w) || w === "LA" || w === "U");
+    const brand = ws => matchAt(head, ws, 0) || ws.length === 1 && t[0] === ws[0];
+    for (const [ws, slot] of DICO_ENTRIES) if (ws.length > 1 && brand(ws)) return slot;
+    for (const [ws, slot] of DICO_ENTRIES) if (ws.length === 1 && ANYWHERE.has(ws[0]) && (t.includes(ws[0]) || ref.includes(ws[0]))) return slot;
+    for (const [ws, slot] of DICO_ENTRIES) if (ws.length === 1 && !ANYWHERE.has(ws[0]) && brand(ws)) return slot;
+    return null;
+  }
+
+  // Learns from already classified ops (naive Bayes on words + exact merchant memory)
+  function learn(S, cls) {
+    const comp = up(S.settings.compte), docs = {}, byKey = {};
+    S.ops.forEach((o, i) => {
+      const p = cls[i]; if (!p || p === A_CLASSER || p === AUTRE || up(o.acc) !== comp) return;
+      const k = merchantKey(o) + (o.amt > 0 ? "+" : "");
+      (byKey[k] = byKey[k] || {})[p] = (byKey[k][p] || 0) + 1;
+      const id = p + "\u0001" + up(o.lib) + "\u0001" + (o.amt > 0);
+      (docs[id] = docs[id] || { p, o, n: 0 }).n++;
+    });
+    const cnt = {}, tot = {}, nd = {}, vocab = new Set();
+    for (const d of Object.values(docs)) {
+      const w = 1 + Math.log(d.n), p = d.p;
+      cnt[p] = cnt[p] || {}; nd[p] = (nd[p] || 0) + w;
+      for (const f of feats(d.o)) { cnt[p][f] = (cnt[p][f] || 0) + w; tot[p] = (tot[p] || 0) + w; if (f[0] === "w") vocab.add(f); }
+    }
+    return { cnt, tot, nd, vocab, byKey, V: vocab.size + 50, slots: slotPostes(S.postes), types: Object.fromEntries(S.postes.map(p => [p.nom, p.type])) };
+  }
+  function feats(o) {
+    const f = libToks(o.lib).map(x => "w:" + x.n);
+    f.push("k:" + opKind(o), "s:" + (o.amt > 0 ? "+" : "-"), "a:" + Math.round(Math.log2(Math.abs(o.amt) + 1)));
+    return f;
+  }
+  const signOk = (M, p, amt) => (M.types[p] === "rev") === (amt > 0) || (M.types[p] !== "rev" && amt > 0 && M.types[p] !== "epa");
+  let NBMIN = 0.6;
+  function suggest(M, o) {
+    const k = merchantKey(o) + (o.amt > 0 ? "+" : ""), seen = M.byKey[k];
+    if (seen) {
+      const e = Object.entries(seen).filter(([p]) => signOk(M, p, o.amt)).sort((a, b) => b[1] - a[1]), n = e.reduce((s, x) => s + x[1], 0);
+      if (e.length && e[0][1] / n >= 0.75) return { p: e[0][0], c: 0.95, src: "appris" };
+    }
+    const sl = dicoSlot(o);
+    if (sl && M.slots[sl] && signOk(M, M.slots[sl], o.amt)) return { p: M.slots[sl], c: o.amt > 0 && M.types[M.slots[sl]] !== "rev" ? 0.6 : 0.85, src: "connu" };
+    const F = feats(o);
+    if (!F.some(f => M.vocab.has(f))) return null;
+    let best = null, sc = [];
+    for (const p in M.cnt) {
+      if (!signOk(M, p, o.amt)) continue;
+      let s = 0.5 * Math.log(M.nd[p]);
+      for (const f of F) if (f[0] !== "w" || M.vocab.has(f)) s += Math.log(((M.cnt[p][f] || 0) + 0.3) / (M.tot[p] + 0.3 * M.V));
+      sc.push([p, s]);
+    }
+    if (!sc.length) return null;
+    const mx = Math.max(...sc.map(x => x[1])), z = sc.reduce((a, x) => a + Math.exp(x[1] - mx), 0);
+    sc.sort((a, b) => b[1] - a[1]); best = sc[0];
+    const pr = 1 / z;
+    return pr >= NBMIN ? { p: best[0], c: Math.min(0.8, pr * 0.85), src: "proche" } : null;
+  }
+  // Groups ops still "À classer" by merchant, with a suggested poste and a rule keyword
+  function groupsToClassify(S, cls, M) {
+    const g = {}, pend = [];
+    cls.forEach((p, i) => { if (p === A_CLASSER) pend.push({ i, t: up(S.ops[i].txt || S.ops[i].lib) }); });
+    S.ops.forEach((o, i) => {
+      if (cls[i] !== A_CLASSER) return;
+      const k = merchantKey(o) + (o.amt > 0 ? " +" : "");
+      (g[k] = g[k] || { key: k, idx: [], tot: 0 }).idx.push(i); g[k].tot += o.amt;
+    });
+    const out = Object.values(g).map(G => {
+      const ops = G.idx.map(i => S.ops[i]), votes = {};
+      let srcs = {};
+      for (const o of ops) { const s = suggest(M, o); if (s) { votes[s.p] = (votes[s.p] || 0) + s.c; srcs[s.p] = srcs[s.p] || s.src; } }
+      const e = Object.entries(votes).sort((a, b) => b[1] - a[1]);
+      if (e.length && e[0][1] / ops.length >= 0.4) { G.p = e[0][0]; G.c = e[0][1] / ops.length; G.src = srcs[G.p]; }
+      const ds = ops.map(o => o.d).sort(); G.from = ds[0]; G.to = ds[ds.length - 1]; G.lib = ops[0].lib; G.kind = opKind(ops[0]);
+      // the rule must not catch other unclassified ops (supermarket vs its fuel station, salary vs canteen)
+      const mine = new Set(G.idx);
+      G.kw = ruleKw(ops, pend.filter(x => !mine.has(x.i)).map(x => x.t));
+      return G;
+    });
+    return out.sort((a, b) => b.idx.length - a.idx.length || Math.abs(b.tot) - Math.abs(a.tot));
+  }
+  // Keyword that every op of the group contains (anchored at label start, ended by a separator when possible)
+  function ruleKw(ops, others) {
+    const t = libToks(ops[0].lib); if (!t.length) return null;
+    const lib0 = up(ops[0].lib), s0 = lib0.indexOf(t[0].w), e0 = s0 + t[0].w.length;
+    const one = t[0].w;
+    let two = null;
+    if (t[1]) { const s1 = lib0.indexOf(t[1].w, e0); if (s1 > 0 && s1 - e0 <= 5) two = lib0.slice(s0, s1 + t[1].w.length); }
+    const brand = !GENERIC.has(t[0].n) && t[0].n.length >= 4;
+    const all = kw => ops.every(o => up(o.txt || o.lib).includes(kw));
+    for (const c of brand ? [one, two] : [two, one]) {
+      if (!c || c === one && !brand && !ANYWHERE.has(t[0].n)) continue;
+      const pre = s0 === 0 ? "," : "";
+      for (const suf of [" ", ",", "-", ""]) {
+        const kw = pre + c + suf;
+        if (!suf && c.length < 6 && !(pre && two === c)) continue;
+        if (kw.replace(/[ ,-]/g, "").length < (pre ? 3 : 4)) continue;
+        if (all(kw) && !(others || []).some(x => x.includes(kw))) return kw;
+      }
+    }
+    return null;
+  }
+  return { addMonth, addDays, suggestPrevus, detectAbos, evalExpr, opParts, toN26, HB_DEFAULT, A_CLASSER, AUTRE, ABO_POSTE, FREQ, r2, up, pad, ym, aboMensuel, compileRules, posteAuto, classify, prevuOf, budget, releveMonths, patri, patriSerie, peaSerie, parseCSV, csvToOps, opKey, dedupe, merchantKey, learn, suggest, groupsToClassify, dicoSlot, libToks, ruleKw };
 })();
 
 
@@ -408,18 +576,18 @@ function normalize(d) {
 const looksLike = d => d && typeof d === "object" && Array.isArray(d.ops) && Array.isArray(d.postes);
 
 /* ---------- state ---------- */
-let S = null, CLS = [], BC = {}, MONTHS = [], AUTO = null, DET = null, REPAIR = null;
+let S = null, CLS = [], BC = {}, MONTHS = [], AUTO = null, DET = null, REPAIR = null, HIDC = null;
 const CFG = window.FIN_CONFIG || {};
 let sb = null, user = null, remoteMeta = null, hasRow = false, lastRow = null;
 let KEY = null, SALT = null, IT = VAULT.IT, baseRev = 0, REMEMBER = false;
 let phase = "loading", dirty = false, ver = 0, saving = null, saveTimer = null, conflict = false, lastSaved = null, idleTimer = null;
 const DEV = "d" + Math.random().toString(36).slice(2, 10);
-const UI = { month: null, year: null, bm: undefined, editPrev: false, ops: { m: "", p: "", q: "", other: false, n: 80 }, rel: null, rq: "", cl: null, kpT: null };
+const UI = { month: null, year: null, bm: undefined, editPrev: false, bopen: new Set(), amore: false, dmore: false, more: false, ops: { m: "", p: "", q: "", other: false, n: 80 }, rel: null, rq: "", cl: null, kpT: null };
 let setupKey = "", setupData = null;
 const TOUCH = matchMedia("(pointer:coarse)").matches;
 
 function recompute() {
-  CLS = C.classify(S); BC = {}; AUTO = null; DET = null;
+  CLS = C.classify(S); BC = {}; AUTO = null; DET = null; HIDC = null;
   const c = C.up(S.settings.compte), ms = new Set();
   for (const o of S.ops) if (C.up(o.acc) === c) ms.add(o.d.slice(0, 7));
   MONTHS = [...ms].sort();
@@ -438,7 +606,19 @@ function autoOf(i) {
   if (C.up(o.acc) !== C.up(S.settings.compte)) return C.AUTRE;
   return C.posteAuto(o.txt || o.lib, AUTO);
 }
-function changed(reclass) { if (reclass) recompute(); else { BC = {}; DET = null; } markDirty(); render(); }
+function changed(reclass) { if (reclass) recompute(); else { BC = {}; DET = null; HIDC = null; } markDirty(); render(); }
+// Postes with no operation in the last 12 months and no planned amount from this year on are hidden from lists
+const hidden = () => S.settings.allPostes ? new Set() : unused();
+function unused() {
+  if (HIDC) return HIDC;
+  const set = new Set(); HIDC = set;
+  const from = addM(thisMonth(), -11), y0 = thisMonth().slice(0, 4), used = new Set();
+  S.ops.forEach((o, i) => { if (o.d.slice(0, 7) >= from) used.add(CLS[i]); });
+  for (const y of Object.keys(S.prevu || {})) if (y >= y0) for (const [k, v] of Object.entries(S.prevu[y] || {})) if (v != null && v !== "" && Number(v)) used.add(k);
+  if (S.abos.some(a => a.actif)) used.add(C.ABO_POSTE);
+  for (const p of S.postes) if (!used.has(p.nom)) set.add(p.nom);
+  return set;
+}
 /* ---------- small UI helpers ---------- */
 let toastT;
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 2600); }
@@ -459,7 +639,7 @@ function status(s, extra) {
 function posteOpts(sel, withHB = true) {
   let h = "";
   for (const t of ["rev", "fix", "var", "epa"]) {
-    h += `<optgroup label="${TYPES[t]}">` + S.postes.filter(p => p.type === t).map(p => `<option value="${esc(p.nom)}"${p.nom === sel ? " selected" : ""}>${esc(p.nom)}</option>`).join("") + "</optgroup>";
+    h += `<optgroup label="${TYPES[t]}">` + S.postes.filter(p => p.type === t && (p.nom === sel || !hidden().has(p.nom))).map(p => `<option value="${esc(p.nom)}"${p.nom === sel ? " selected" : ""}>${esc(p.nom)}</option>`).join("") + "</optgroup>";
   }
   if (withHB) h += `<option value="${esc(S.hb)}"${sel === S.hb ? " selected" : ""}>${esc(S.hb)}</option>`;
   return h;
@@ -545,7 +725,7 @@ async function checkRemote() {
 const LOCKART = '<svg class="lockart" viewBox="0 0 64 64" aria-hidden="true"><rect x="4" y="5" width="56" height="50" rx="13" fill="var(--ink)"/><rect x="10" y="11" width="44" height="38" rx="8" fill="none" stroke="var(--bg)" stroke-opacity=".22" stroke-width="2"/><circle cx="32" cy="30" r="11.5" fill="none" stroke="var(--bg)" stroke-width="3"/><circle cx="32" cy="30" r="3" fill="var(--bg)"/><path d="M32 18.5v4M32 37.5v4M20.5 30h4M39.5 30h4" stroke="var(--bg)" stroke-width="3" stroke-linecap="round"/><rect x="13" y="21" width="4" height="10" rx="2" fill="var(--rev)"/><rect x="47" y="26" width="4" height="10" rx="2" fill="var(--epa)"/><rect x="12" y="54" width="9" height="5" rx="2" fill="var(--ink)"/><rect x="43" y="54" width="9" height="5" rx="2" fill="var(--ink)"/></svg>';
 function showGate(html) {
   document.body.classList.remove("in-app");
-  $("#app").hidden = true; $("#bnav").hidden = true; $("#tabs").hidden = true; $("#stat").hidden = true; $("#lockB").hidden = true;
+  $("#app").hidden = true; $("#bnav").hidden = true; $("#tabs").hidden = true; $("#stat").hidden = true; $("#lockB").hidden = true; if ($("#gearB")) $("#gearB").hidden = true;
   const g = $("#gate"); g.hidden = false; g.innerHTML = `<div class="gcard">${html}</div>`;
   const f = g.querySelector("[autofocus]"); if (f) f.focus();
 }
@@ -671,7 +851,7 @@ function startApp(d, key, m) {
 function enterApp() {
   recompute(); phase = "app";
   $("#gate").hidden = true; $("#gate").innerHTML = "";
-  $("#app").hidden = false; $("#bnav").hidden = false; $("#tabs").hidden = false; $("#stat").hidden = false; $("#lockB").hidden = false;
+  $("#app").hidden = false; $("#bnav").hidden = false; $("#tabs").hidden = false; $("#stat").hidden = false; $("#lockB").hidden = false; if ($("#gearB")) $("#gearB").hidden = false;
   document.body.classList.add("in-app"); $("#banner").innerHTML = "";
   status(dirty ? "pending" : "saved"); bumpIdle(); LASTV = null; render(); window.scrollTo(0, 0);
 }
@@ -697,12 +877,37 @@ async function afterLogin() {
   catch (e) { return gateMsg("Stockage injoignable", "La lecture du coffre a échoué. Vérifie ton réseau. Si tu n'as pas ouvert l'appli depuis plus d'une semaine, ton projet Supabase gratuit est peut-être en pause : relance-le depuis supabase.com (Resume project), puis recharge la page."); }
   if (!remoteMeta) gateSetup(); else tryRemembered();
 }
-let SKEW = false;
+let SKEW = false, LASTUPD = 0;
+const SITEDIR = location.pathname.replace(/[^/]*$/, "");
+async function checkUpdate(manual) {
+  LASTUPD = Date.now();
+  try {
+    const r = await fetch(SITEDIR + "index.html?nocache=" + Date.now(), { cache: "no-store" });
+    const m = (await r.text()).match(/name="fin-build" content="([^"]+)"/);
+    if (m && m[1] !== BUILD) { showUpdate(m[1]); return true; }
+    if (manual) toast("Tu as déjà la dernière version");
+  } catch (e) { if (manual) toast("Vérification impossible pour le moment"); }
+  return false;
+}
+function showUpdate(nb) {
+  if (document.getElementById("updbar")) return;
+  const w = document.createElement("div"); w.id = "updbar"; w.className = "wrap"; w.style.paddingTop = "12px";
+  w.innerHTML = '<p class="banner" style="display:flex;margin:0"><span style="flex:1;min-width:12em"><b>Nouvelle version disponible.</b> Tes données ne bougent pas.</span><button class="btn p" id="updgo">Mettre à jour</button></p>';
+  document.querySelector(".top").after(w);
+  w.querySelector("#updgo").addEventListener("click", () => doUpdate(nb));
+}
+async function doUpdate(nb) {
+  const b = document.getElementById("updgo"); if (b) { b.disabled = true; b.textContent = "Mise à jour…"; }
+  if (dirty) { try { await saveNow(); } catch (e) { } }
+  try { await Promise.all([fetch(SITEDIR, { cache: "reload" }), fetch(SITEDIR + "index.html", { cache: "reload" }), fetch(SITEDIR + "app.js?v=" + encodeURIComponent(nb), { cache: "reload" })]); } catch (e) { }
+  location.replace(SITEDIR + "?v=" + encodeURIComponent(nb) + location.hash);
+}
 function skewBanner() { return SKEW ? '<p class="banner" style="display:block;margin:0 0 16px"><b>Mise à jour incomplète.</b> La page (index.html) et le programme (app.js) ne sont pas de la même version. Renvoie ces deux fichiers sur GitHub, attends 2 minutes, puis recharge la page.</p>' : ""; }
 async function boot() {
   const mb = document.querySelector('meta[name="fin-build"]');
   SKEW = !mb || mb.content !== BUILD;
   if (SKEW) { const w = document.createElement("div"); w.className = "wrap"; w.style.paddingTop = "12px"; w.innerHTML = skewBanner(); document.querySelector(".top").after(w); }
+  setTimeout(() => checkUpdate(false), 2500);
   if (!(window.crypto && crypto.subtle && window.TextEncoder)) return gateMsg("Navigateur non compatible", "Ce navigateur ne permet pas le chiffrement. Ouvre la page en https dans Safari, Chrome ou Firefox à jour.");
   if (!CFG.url || !CFG.key || /VOTRE|YOUR/i.test(CFG.url + CFG.key)) return gateMsg("Configuration à compléter", "Renseigne l'adresse de ton projet Supabase et sa clé publishable dans le fichier config.js, puis recharge la page.");
   if (!window.supabase || !window.supabase.createClient) return gateMsg("Fichier manquant", "Le fichier supabase.js n'a pas été trouvé à côté de la page.");
@@ -723,7 +928,7 @@ function render() {
   if (phase !== "app" || !S) return;
   const v = route();
   for (const n of VIEWS) $("#v-" + n).hidden = n !== v;
-  document.querySelectorAll(".tabs a,.bnav a").forEach(a => a.setAttribute("aria-current", a.getAttribute("href") === "#" + (v === "cloture" ? "accueil" : v) ? "page" : "false"));
+  document.querySelectorAll(".tabs a,.bnav a,#gearB").forEach(a => a.setAttribute("aria-current", a.getAttribute("href") === "#" + (v === "cloture" ? "accueil" : v) ? "page" : "false"));
   RO.disconnect();
   if (v !== LASTV) { LASTV = v; document.body.classList.add("anim"); clearTimeout(ANIMT); ANIMT = setTimeout(() => document.body.classList.remove("anim"), 1100); }
   const el = $("#v-" + v);
@@ -838,8 +1043,8 @@ function compoBar(P) {
 /* ---------- views: accueil ---------- */
 function vAccueil() {
   const lastM0 = addM(thisMonth(), -1);
-  const callout = S.ops.length && !(S.clotures || {})[lastM0] ? `<div class="callout"><span class="av lg" style="--c:var(--rev)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></span><div style="flex:1;min-width:12em"><b>Clôturer ${MOIS[+lastM0.slice(5, 7) - 1]}</b><p>Relevé N26, classement, soldes et PEA, étape par étape.</p></div><button class="btn p" data-clstart="${lastM0}">Commencer</button></div>` : "";
-  if (!S.ops.length) return `<div class="empty"><h1>Importe ton premier relevé</h1><p>Exporte le CSV de ta banque puis importe-le dans Opérations.</p><button class="btn p" data-go="operations">Aller aux opérations</button></div>`;
+  const callout = S.ops.length && !(S.clotures || {})[lastM0] ? `<div class="callout"><span class="av lg" style="--c:var(--rev)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></span><div style="flex:1;min-width:12em"><b>Clôturer ${MOIS[+lastM0.slice(5, 7) - 1]}</b><p>Import du relevé, classement, soldes et PEA : tout ton mois en une fois.</p></div><button class="btn p" data-clstart="${lastM0}">Commencer</button></div>` : "";
+  if (!S.ops.length) return `<div class="empty"><h1>Importe ton premier relevé</h1><p>Tout se fait dans la clôture du mois : import du CSV, classement, soldes.</p><button class="btn p" data-clstart="">Commencer</button></div>`;
   const m = UI.month || defMonth(), y = m.slice(0, 4), j = +m.slice(5, 7) - 1, B = bud(y);
   const pm = addM(m, -1), PB = bud(pm.slice(0, 4)), pj = +pm.slice(5, 7) - 1;
   const rev = B.tot.rev[j], dep = B.dep[j], epa = B.tot.epa[j], sol = B.solde[j], has = B.nops[j] > 0;
@@ -848,13 +1053,13 @@ function vAccueil() {
   const opts = [...new Set([...MONTHS, thisMonth()])].sort().reverse().map(x => `<option value="${x}"${x === m ? " selected" : ""}>${mName(x)}</option>`).join("");
   const ser12 = a => a.map((v, k) => B.nops[k] ? v : null);
   const deps = B.rows.filter(r => (r.type === "fix" || r.type === "var") && r.m[j]).map(r => ({ nom: r.nom, v: r.m[j] || 0, p: r.prevu, t: r.type })).sort((a, b) => b.v - a.v);
-  const nothing = has ? B.rows.filter(r => (r.type === "fix" || r.type === "var") && !r.m[j] && r.prevu > 0).map(r => r.nom) : [];
   const mx = Math.max(1, ...deps.map(d => Math.max(d.v, d.p)));
-  const depRows = deps.map(d => { const over = d.p > 0 && d.v > d.p; return `<button class="prow" data-filter="${esc(d.nom)}" data-fm="${m}">${av(d.nom)}<span class="pn">${esc(d.nom)}</span><span class="n"><b>${eur(d.v, 0)}</b> <span class="mut">/ ${d.p ? eur(d.p, 0) : "–"}</span>${over ? `<em class="chip neg">${sgn(d.p - d.v)}</em>` : ""}</span><span class="pbar"><i style="width:${(d.v / mx * 100).toFixed(1)}%;background:${over ? "var(--neg)" : d.p > 0 ? "var(--ok)" : "var(--dep)"}"></i>${d.p ? `<u style="left:${(d.p / mx * 100).toFixed(1)}%"></u>` : ""}</span></button>`; }).join("");
+  const depRows = deps.slice(0, UI.dmore ? 99 : 5).map(d => { const over = d.p > 0 && d.v > d.p; return `<button class="prow" data-filter="${esc(d.nom)}" data-fm="${m}">${av(d.nom)}<span class="pn">${esc(d.nom)}</span><span class="n"><b>${eur(d.v, 0)}</b> <span class="mut">/ ${d.p ? eur(d.p, 0) : "–"}</span>${over ? `<em class="chip neg">${sgn(d.p - d.v)}</em>` : ""}</span><span class="pbar"><i style="width:${(d.v / mx * 100).toFixed(1)}%;background:${over ? "var(--neg)" : d.p > 0 ? "var(--ok)" : "var(--dep)"}"></i>${d.p ? `<u style="left:${(d.p / mx * 100).toFixed(1)}%"></u>` : ""}</span></button>`; }).join("");
   const al = [];
   const nac = S.ops.reduce((n, o, i) => n + (CLS[i] === C.A_CLASSER && o.d.startsWith(m) ? 1 : 0), 0);
   const nacAll = CLS.filter(p => p === C.A_CLASSER).length;
-  if (nac) al.push(["warn", `<b>${nac} opération${nac > 1 ? "s" : ""} à classer</b> en ${MOIS[j]}`, `data-filter="${C.A_CLASSER}" data-fm="${m}"`]);
+  if (nacAll >= 10) al.push(["warn", `<b>${nacAll.toLocaleString("fr-FR")} opérations à classer</b> : lance le classement assisté`, `data-tri="1"`]);
+  else if (nac) al.push(["warn", `<b>${nac} opération${nac > 1 ? "s" : ""} à classer</b> en ${MOIS[j]}`, `data-filter="${C.A_CLASSER}" data-fm="${m}"`]);
   else if (nacAll) al.push(["info", `<b>${nacAll} opération${nacAll > 1 ? "s" : ""} à classer</b> sur d'autres mois`, `data-filter="${C.A_CLASSER}" data-fm=""`]);
   if (has && sol < 0) al.push(["bad", `<b>Mois dans le rouge</b> : solde non affecté de ${sgn(sol, 2)}`, `data-budm="${m}"`]);
   deps.filter(d => d.t === "var" && d.p > 0 && d.v > d.p).slice(0, 3).forEach(d => al.push(["warn", `<b>${esc(d.nom)}</b> : ${eur(d.v, 0)} pour ${eur(d.p, 0)} prévus`, `data-filter="${esc(d.nom)}" data-fm="${m}"`]));
@@ -870,6 +1075,9 @@ function vAccueil() {
   const prec = lp && avgDep > 0 ? lp.liq / avgDep : null;
   const abo = C.aboMensuel(S.abos), nab = S.abos.filter(a => a.actif).length;
   const kpi = (lbl, col, v, d, sp, extra) => `<div class="kpi"><small>${col ? `<span class="dot" style="background:${col}"></span>` : ""}${lbl}${extra || ""}</small><b class="${has && v < 0 ? "neg" : ""}">${has ? eur(v, 0) : "–"}</b>${d}${sp}</div>`;
+  const gauge = prec != null ? `<p style="margin:0"><b>${prec.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} mois</b> de dépenses couverts par tes liquidités <span class="mut">(objectif 3 à 6)</span></p><div class="gauge"><span style="left:25%;width:25%"></span><i style="left:calc(${Math.min(prec, 12) / 12 * 100}% - 2px)"></i></div><div class="mut" style="display:flex;justify-content:space-between;font-size:12px"><span>0</span><span>6 mois</span><span>12+</span></div>` : "";
+  const alRows = al.slice(0, UI.amore ? 99 : 3).map(([i, t, act]) => act ? `<button class="alert go" ${act}>${ICON[i]}<span>${t}</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>` : `<div class="alert">${ICON[i]}<span>${t}</span></div>`).join("");
+  const more = (n, key, what) => n > 0 ? `<button class="lk morelk" data-more="${key}">${UI[key] ? "Réduire" : `Voir ${n === 1 ? "l'autre" : `les ${n} autres`} ${what}`}</button>` : "";
   return `${callout}<section class="hero">
    <div class="hd"><h1 style="max-width:22ch">${esc(title)}</h1><div class="ctl"><button class="btn" data-mnav="-1" aria-label="Mois précédent">‹</button><select class="sel" id="amonth" aria-label="Mois">${opts}</select><button class="btn" data-mnav="1" aria-label="Mois suivant">›</button></div></div>
    <div class="kpis">
@@ -878,17 +1086,19 @@ function vAccueil() {
     ${kpi("Épargne", "var(--hepa)", epa, delta(epa, PB.tot.epa[pj], true), spark(ser12(B.tot.epa), j, "var(--hepa)"), has && rev ? ` · ${pct(epa / rev)}` : "")}
     ${kpi("Solde non affecté", "", sol, delta(sol, PB.solde[pj], true), spark(ser12(B.solde), j, "#e9edf2"))}
    </div></section>
-  <div class="legend"><span><span class="dot" style="background:var(--rev)"></span>Revenus</span><span><span class="dot" style="background:var(--dep)"></span>Dépenses (fixes + variables)</span><span>Touche un mois pour l'ouvrir</span></div>
-  <div class="fig" style="min-height:250px"><svg data-chart="year" data-y="${y}" data-j="${j}" role="img" aria-label="Revenus et dépenses par mois en ${y}"></svg></div>
   <div class="grid2">
-   <div class="blk"><h2>Où est parti l'argent en ${MOIS[j]}</h2><p class="mut" style="margin:-6px 0 6px;font-size:14px">Réel / prévu. Vert : dans le prévu, rouge : dépassé. Le trait marque le prévu.</p>${depRows || '<p class="mut">Aucune dépense.</p>'}${nothing.length ? `<p class="mut" style="font-size:14px;margin-top:10px">Rien encore ce mois pour : ${nothing.map(esc).join(", ")}.</p>` : ""}</div>
    <div>
-    <div class="blk"><h2>À regarder</h2>${al.map(([i, t, act]) => act ? `<button class="alert go" ${act}>${ICON[i]}<span>${t}</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>` : `<div class="alert">${ICON[i]}<span>${t}</span></div>`).join("")}</div>
-    <div class="blk"><h2>Patrimoine</h2>${lp ? `<div class="kpis two"><div class="kpi"><small>Net (${MC[+lp.m.slice(5, 7) - 1]} ${lp.m.slice(0, 4)})</small><b>${eur(lp.net, 0)}</b></div><div class="kpi"><small>Financier</small><b>${eur(lp.fin, 0)}</b></div></div>${compoBar(lp)}
-      ${prec != null ? `<p style="margin:16px 0 0"><b>${prec.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} mois</b> de dépenses couverts par tes liquidités <span class="mut">(objectif 3 à 6)</span></p><div class="gauge"><span style="left:25%;width:25%"></span><i style="left:calc(${Math.min(prec, 12) / 12 * 100}% - 2px)"></i></div><div class="mut" style="display:flex;justify-content:space-between;font-size:12px"><span>0</span><span>6 mois</span><span>12+</span></div>` : ""}` : `<p class="mut">Aucun relevé. <a href="#patrimoine">Saisir un relevé</a></p>`}</div>
-    <div class="blk"><h2>Abonnements</h2><div class="prow static">${av(C.ABO_POSTE)}<span class="pn"><b>${eur(abo)}</b> par mois</span><span class="n mut">${eur(abo * 12, 0)} / an</span></div><p class="mut" style="font-size:14px;margin:6px 0 0">${nab} abonnement${nab > 1 ? "s" : ""} actif${nab > 1 ? "s" : ""}</p></div>
+    <div class="blk"><h2>À regarder</h2>${alRows}${more(al.length - 3, "amore", "points")}</div>
+    <div class="blk"><h2>Où est parti l'argent en ${MOIS[j]}</h2><p class="mut" style="margin:-6px 0 6px;font-size:14px">Réel / prévu. Vert : dans le prévu, rouge : dépassé.</p>${depRows || '<p class="mut">Aucune dépense.</p>'}${more(deps.length - 5, "dmore", "postes")}</div>
    </div>
-  </div>`;
+   <div>
+    <div class="blk"><h2>Patrimoine</h2>${lp ? `<div class="kpis two"><div class="kpi"><small>Net (${MC[+lp.m.slice(5, 7) - 1]} ${lp.m.slice(0, 4)})</small><b>${eur(lp.net, 0)}</b></div><div class="kpi"><small>Financier</small><b>${eur(lp.fin, 0)}</b></div></div>${compoBar(lp)}` : `<p class="mut">Aucun relevé : il sera saisi pendant la clôture du mois.</p>`}</div>
+   </div>
+  </div>
+  ${UI.more ? `<div class="blk"><h2>Revenus et dépenses en ${y}</h2><div class="legend" style="margin-top:0"><span><span class="dot" style="background:var(--rev)"></span>Revenus</span><span><span class="dot" style="background:var(--dep)"></span>Dépenses</span><span>Touche un mois pour l'ouvrir</span></div>
+  <div class="fig" style="min-height:250px"><svg data-chart="year" data-y="${y}" data-j="${j}" role="img" aria-label="Revenus et dépenses par mois en ${y}"></svg></div></div>
+  <div class="grid2" style="margin-top:0">${gauge ? `<div class="blk"><h2>Réserve de sécurité</h2>${gauge}</div>` : ""}<div class="blk"><h2>Abonnements</h2><div class="prow static">${av(C.ABO_POSTE)}<span class="pn"><b>${eur(abo)}</b> par mois</span><span class="n mut">${eur(abo * 12, 0)} / an</span></div><p class="mut" style="font-size:14px;margin:6px 0 0">${nab} abonnement${nab > 1 ? "s" : ""} actif${nab > 1 ? "s" : ""}</p></div></div>` : ""}
+  <div class="row" style="justify-content:center;margin-top:8px"><button class="btn" data-more="more">${UI.more ? "Moins de détails" : "Plus de détails : année, réserve, abonnements"}</button></div>`;
 }
 
 /* ---------- views: budget ---------- */
@@ -906,8 +1116,11 @@ function vBudget() {
   const pr = B.prevTot, psol = pr.rev - pr.fix - pr.var - pr.epa, hasData = j == null ? nf > 0 : B.nops[j] > 0;
   let secs = "";
   for (const t of ["rev", "fix", "var", "epa"]) {
-    const rs = B.rows.filter(r => r.type === t), tv = T(t), tp = pr[t] * pfac, tg = tp && hasData ? good(t, tv, tp) : null;
-    secs += `<div class="bsec"><div class="bhead"><span><span class="dot" style="background:${TCOL[t]}"></span>${TYPES[t]}</span><span class="n"><b>${eur(tv, 0)}</b> <span class="mut">/ ${eur(tp, 0)}</span>${tg != null && Math.abs(tg) >= 0.5 ? `<em class="chip ${tg > 0 ? "pos" : "neg"}">${sgn(tg)}</em>` : ""}</span></div>`;
+    const hid = hidden(), all = B.rows.filter(r => r.type === t && (UI.editPrev || !hid.has(r.nom) || val(r))), tv = T(t), tp = pr[t] * pfac, tg = tp && hasData ? good(t, tv, tp) : null;
+    const open = UI.editPrev || UI.bopen.has(t);
+    const flag = r => { const v = val(r) || 0, p = r.prevu * pfac; return (t === "fix" || t === "var") && hasData && v > 0.5 && (p > 0 ? v > p + 0.5 : true); };
+    const rs = open ? all : all.filter(flag), rest = all.length - rs.length;
+    secs += `<div class="bsec"><button class="bhead" data-bsec="${t}" aria-expanded="${open}"><span><span class="dot" style="background:${TCOL[t]}"></span>${TYPES[t]}<svg class="bchev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="n"><b>${eur(tv, 0)}</b> <span class="mut">/ ${eur(tp, 0)}</span>${tg != null && Math.abs(tg) >= 0.5 ? `<em class="chip ${tg > 0 ? "pos" : "neg"}">${sgn(tg)}</em>` : ""}</span></button>`;
     secs += rs.map(r => {
       const i = B.rows.indexOf(r), v = val(r), p = r.prevu * pfac, g = v == null || !p || !hasData ? null : good(t, v, p);
       const isAbo = r.nom === C.ABO_POSTE, raw = (S.prevu[y] || {})[r.nom];
@@ -916,9 +1129,9 @@ function vBudget() {
       const right = UI.editPrev ? `<span class="n pvbox"><input class="in" inputmode="decimal" id="pv-${i}" data-pv="${esc(r.nom)}" value="${raw == null || raw === "" ? "" : String(raw).replace(".", ",")}" placeholder="${isAbo ? "auto " + C.aboMensuel(S.abos).toLocaleString("fr-FR") : "0"}" aria-label="Prévu par mois ${esc(r.nom)}"> <span class="mut">€/mois</span></span>`
         : `<span class="n"><b>${eur(v, 0)}</b> <span class="mut">/ ${p ? eur(p, 0) : "–"}</span>${g != null && Math.abs(g) >= 0.5 ? `<em class="chip ${g > 0 ? "pos" : "neg"}">${sgn(g)}</em>` : ""}</span>`;
       return `<div class="prow b">${av(r.nom)}<span class="pn"><button class="lk" data-filter="${esc(r.nom)}" data-fm="${j == null ? y : y + "-" + pad(j + 1)}">${esc(r.nom)}</button>${isAbo ? ' <span class="tag">auto</span>' : ""}${UI.editPrev ? `<span class="mut sub" id="pvh-${i}">${raw != null && raw !== "" ? "soit " + eur(raw * 12, 0) + " sur l'année" : isAbo ? "calculé depuis tes abonnements" : ""}</span>` : j == null && nf ? `<span class="mut sub">${v ? eur(v / nf, 0) + " / mois en moyenne · " : ""}prévu ${eur(r.prevu, 0)} / mois</span>` : ""}</span>${right}${UI.editPrev ? "" : `<span class="pbar"><i style="width:${w.toFixed(1)}%;background:${over ? "var(--neg)" : (t === "fix" || t === "var") && p > 0 ? "var(--ok)" : TCOL[t]}"></i></span>`}</div>`;
-    }).join("") + "</div>";
+    }).join("") + (UI.editPrev ? "" : `<button class="lk morelk" data-bsec="${t}">${open ? "Replier" : rs.length ? `Voir ${rest === 1 ? "l'autre poste" : `les ${rest} autres postes`}${t === "fix" || t === "var" ? ", dans le prévu" : ""}` : `Voir ${rest === 1 ? "le poste" : `les ${rest} postes`}`}</button>`) + "</div>";
   }
-  const grid = `<details style="margin-top:28px"><summary style="cursor:pointer;font-weight:700">Grille mois par mois ${y}</summary><div class="scroll"><table class="t grid12"><thead><tr><th>Poste</th>${MC.map(c => `<th class="n">${c}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>${["rev", "fix", "var", "epa"].map(t => `<tr class="sec"><td colspan="14">${TYPES[t]}</td></tr>` + B.rows.filter(r => r.type === t).map(r => `<tr><td style="white-space:nowrap">${esc(r.nom)}</td>${r.m.map(v => `<td class="n">${v == null ? "" : Math.round(v).toLocaleString("fr-FR")}</td>`).join("")}<td class="n"><b>${Math.round(r.m.reduce((a, v) => a + (v || 0), 0)).toLocaleString("fr-FR")}</b></td></tr>`).join("")).join("")}
+  const grid = `<details style="margin-top:28px"><summary style="cursor:pointer;font-weight:700">Grille mois par mois ${y}</summary><div class="scroll"><table class="t grid12"><thead><tr><th>Poste</th>${MC.map(c => `<th class="n">${c}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>${["rev", "fix", "var", "epa"].map(t => `<tr class="sec"><td colspan="14">${TYPES[t]}</td></tr>` + B.rows.filter(r => r.type === t && (!hidden().has(r.nom) || r.m.some(v => v))).map(r => `<tr><td style="white-space:nowrap">${esc(r.nom)}</td>${r.m.map(v => `<td class="n">${v == null ? "" : Math.round(v).toLocaleString("fr-FR")}</td>`).join("")}<td class="n"><b>${Math.round(r.m.reduce((a, v) => a + (v || 0), 0)).toLocaleString("fr-FR")}</b></td></tr>`).join("")).join("")}
    <tr class="sum"><td>Solde non affecté</td>${B.solde.map((v, k) => `<td class="n ${v < 0 ? "neg" : ""}">${B.filled[k] ? Math.round(v).toLocaleString("fr-FR") : ""}</td>`).join("")}<td class="n">${Math.round(B.solde.reduce((a, b) => a + b, 0)).toLocaleString("fr-FR")}</td></tr></tbody></table></div></details>`;
   return `<div class="hd"><h1>Budget ${y}${j == null ? "" : " · " + MOIS[j]}</h1><div class="ctl"><select class="sel" id="byear" aria-label="Année">${ys.map(x => `<option${x === y ? " selected" : ""}>${x}</option>`).join("")}</select>
    ${UI.editPrev ? "" : '<button class="btn" id="bauto">Ajuster les prévus</button>'}<button class="btn${UI.editPrev ? " p" : ""}" id="bedit">${UI.editPrev ? "Terminer" : "Modifier à la main"}</button></div></div>
@@ -931,7 +1144,7 @@ function vBudget() {
   </div>
   ${UI.editPrev ? `<p class="banner" style="display:block">Saisis des montants <b>par mois</b> pour ${y} : la vue Année les multiplie par le nombre de mois. Laisse Abonnements vide pour le calculer depuis tes abonnements actifs. Les totaux se mettent à jour en touchant Terminer. ${ys.includes(String(+y - 1)) ? `<button class="btn" id="bcopy">Reprendre les prévus de ${+y - 1}</button>` : ""}</p>` : ""}
   <div class="bgrid">${secs}</div>
-  <p class="mut" style="font-size:14px">${j == null && nf ? `Prévus multipliés par ${nf} mois renseignés. ` : ""}Pastille verte = mieux que prévu. Quand un mois n'a encore aucune opération, les charges fixes reprennent leur prévu.</p>
+  <p class="mut" style="font-size:14px">${j == null && nf ? `Prévus multipliés par ${nf} mois renseignés. ` : ""}Touche un groupe pour voir tous ses postes. Pastille verte = mieux que prévu.</p>
   ${grid}`;
 }
 
@@ -961,8 +1174,8 @@ function vOps() {
     if (o.d !== cur) { cur = o.d; rows += `<div class="dayh"><span>${dayName(o.d)}</span><span class="n">${sgn(C.r2(dayTot[o.d]), 2)}</span></div>`; }
     rows += `<button class="op" data-op="${i}">${av(p)}<span class="l">${esc(o.lib || "(sans libellé)")}</span><span class="n a ${o.amt > 0 ? "pos" : ""}">${sgn(o.amt, 2)}</span><span class="c"><span class="pn">${esc(p)}${p === C.AUTRE ? " · " + esc(o.acc) : ""}</span>${o.forced ? '<span class="tag">manuel</span>' : ""}</span></button>`;
   }
-  return `<div class="hd"><h1>Opérations</h1><div class="ctl"><label class="btn p filebtn">Importer un CSV<input type="file" id="csvf" accept=".csv,text/csv,text/plain"></label></div></div>
-  ${nac ? `<p class="banner"><span><b>${nac} opération${nac > 1 ? "s" : ""} à classer.</b> Touche une opération pour choisir son poste ou créer une règle.</span>${f.p !== C.A_CLASSER ? '<button class="btn" id="showac">Les afficher</button>' : ""}</p>` : ""}
+  return `<div class="hd"><h1>Opérations</h1></div>
+  ${nac ? `<p class="banner"><span><b>${nac} opération${nac > 1 ? "s" : ""} à classer.</b> Le classement assisté les regroupe par marchand et te propose un poste.</span><button class="btn p" data-tri="1">Classement assisté</button>${f.p !== C.A_CLASSER ? '<button class="btn" id="showac">Les afficher</button>' : ""}</p>` : ""}
   <div class="filters">
    <select class="sel" id="fm" aria-label="Période"><option value="">Toutes dates</option>${yrs.map(y => `<option value="${y}"${f.m === y ? " selected" : ""}>Année ${y}</option>`).join("")}${months.map(m => `<option value="${m}"${f.m === m ? " selected" : ""}>${mName(m)}</option>`).join("")}</select>
    <select class="sel" id="fp" aria-label="Poste"><option value="">Tous postes</option><option value="${C.A_CLASSER}"${f.p === C.A_CLASSER ? " selected" : ""}>À classer (${nac})</option>${posteOpts(f.p)}<option value="${esc(C.AUTRE)}"${f.p === C.AUTRE ? " selected" : ""}>${esc(C.AUTRE)}</option></select>
@@ -1080,12 +1293,12 @@ function vReglages() {
   const comp = C.up(S.settings.compte), q = UI.rq.trim().toUpperCase();
   const tracked = S.ops.filter(o => C.up(o.acc) === comp).map(o => C.up(o.txt || o.lib));
   const rules = S.rules.map((r, i) => ({ r, i })).filter(x => !q || C.up(x.r.kw).includes(q) || C.up(x.r.poste).includes(q)).reverse();
-  const rrows = rules.map(({ r, i }) => { const n = tracked.reduce((a, t) => a + (t.includes(C.up(r.kw)) ? 1 : 0), 0); return `<tr><td class="mut n">${i + 1}</td><td><b>${esc(r.kw)}</b></td><td>${esc(r.poste)}</td><td class="n">${n}</td><td class="n"><button class="btn" style="min-height:36px;padding:0 10px" data-rdel="${i}" aria-label="Supprimer la règle ${esc(r.kw)}">Suppr.</button></td></tr>`; }).join("");
+  const rrows = rules.map(({ r, i }) => { const n = tracked.reduce((a, t) => a + (t.includes(C.up(r.kw)) ? 1 : 0), 0); return `<tr><td class="mut n">${i + 1}</td><td><b>${esc(r.kw)}</b>${r.auto ? ' <span class="tag">auto</span>' : ""}</td><td>${esc(r.poste)}</td><td class="n">${n}</td><td class="n"><button class="btn" style="min-height:36px;padding:0 10px" data-rdel="${i}" aria-label="Supprimer la règle ${esc(r.kw)}">Suppr.</button></td></tr>`; }).join("");
   const abos = S.abos.map((a, i) => `<tr><td><input class="in" id="a-${i}" data-abo="${i}" data-f="nom" value="${esc(a.nom)}" aria-label="Nom" style="min-width:8em"></td><td><input class="in" data-abo="${i}" data-f="prix" inputmode="decimal" value="${String(a.prix ?? "").replace(".", ",")}" style="width:6em;text-align:right" aria-label="Prix"></td><td><select class="sel" data-abo="${i}" data-f="freq" aria-label="Fréquence">${FREQS.map(f => `<option${f === a.freq ? " selected" : ""}>${f}</option>`).join("")}</select></td><td><input class="in" type="date" data-abo="${i}" data-f="echeance" value="${esc(a.echeance || "")}" aria-label="Échéance" style="width:auto"></td><td style="text-align:center"><input type="checkbox" data-abo="${i}" data-f="actif"${a.actif ? " checked" : ""} aria-label="Actif" style="width:20px;height:20px"></td><td><button class="btn" style="min-height:36px;padding:0 10px" data-adel="${i}">Suppr.</button></td></tr>`).join("");
   return `<div class="hd"><h1>Réglages</h1></div>
   <div class="grid2" style="margin-top:0">
    <div>
-    <div class="blk"><h2>Règles de classement</h2><p class="mut" style="margin:-6px 0 10px;font-size:14px">Une opération va dans le poste de la dernière règle dont le mot-clé apparaît dans son texte. Les plus récentes sont en haut.</p>
+    <div class="blk"><h2>Règles de classement</h2><p class="mut" style="margin:-6px 0 10px;font-size:14px">Une opération va dans le poste de la dernière règle dont le mot-clé apparaît dans son texte. Les plus récentes sont en haut. Celles créées par le classement assisté (auto) passent après les tiennes.</p>
      <div class="form" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:center"><input class="in" id="nkw" placeholder="Mot-clé (ex. LIDL)" autocapitalize="characters" aria-label="Nouveau mot-clé"><select class="sel" id="npo" aria-label="Poste">${posteOpts("")}</select><button class="btn p" id="radd">Ajouter</button></div>
      <input class="in" type="search" id="rq" placeholder="Filtrer les ${S.rules.length} règles" value="${esc(UI.rq)}" style="margin-top:10px" aria-label="Filtrer les règles">
      <div class="scroll" style="max-height:520px;overflow-y:auto;margin-top:6px"><table class="t"><thead><tr><th class="n">#</th><th>Mot-clé</th><th>Poste</th><th class="n">Opér.</th><th></th></tr></thead><tbody>${rrows}</tbody></table></div></div>
@@ -1097,6 +1310,9 @@ function vReglages() {
     <div class="blk"><h2>Compte et seuil</h2>
      <div class="fld" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><label for="scomp">Compte suivi par le budget</label><select class="sel" id="scomp" style="width:100%">${accs.map(a => `<option${a === S.settings.compte ? " selected" : ""}>${esc(a)}</option>`).join("")}</select></div>
      <div class="fld"><label for="sseuil">Mouvement d'épargne au-delà duquel c'est « hors budget »</label><input class="in" id="sseuil" inputmode="decimal" value="${S.settings.seuil}"></div></div>
+    <div class="blk"><h2>Postes</h2><p class="mut" style="margin:-6px 0 10px;font-size:14px">Les postes sans opération depuis un an et sans prévu sont masqués des listes et du Budget. Ils réapparaissent dès qu'ils servent.</p>
+     <p style="margin:0 0 8px">${unused().size ? "Masqués : " + [...unused()].map(esc).join(", ") + "." : "Aucun poste masqué."}</p>
+     <label class="chk" style="margin:0"><input type="checkbox" id="sallp"${S.settings.allPostes ? " checked" : ""}><span>Afficher tous les postes</span></label></div>
     <div class="blk"><h2>Sécurité</h2>
      <p style="margin:0 0 10px">Données chiffrées dans ce navigateur (AES-256-GCM, clé dérivée par PBKDF2). Supabase ne reçoit que du texte chiffré, accessible seulement avec ton compte.${REMEMBER ? " La clé est mémorisée sur cet appareil." : " Verrouillage automatique après 15 minutes sans activité."}</p>
      <div class="row"><button class="btn" id="block">Verrouiller</button>${REMEMBER ? '<button class="btn" id="bforget">Oublier la clé sur cet appareil</button>' : '<button class="btn" id="bremember">Mémoriser sur cet appareil</button>'}<button class="btn" id="bnewkey">Changer de clé</button><button class="btn" id="blogout">Se déconnecter</button></div>
@@ -1104,7 +1320,8 @@ function vReglages() {
     <div class="blk"><h2>Sauvegarde</h2><p class="mut" style="margin:-6px 0 10px;font-size:14px">Le fichier exporté n'est pas chiffré : garde-le en lieu sûr, il sert à recréer le coffre en cas de clé perdue.</p>
      <div class="row"><button class="btn" id="bexp">Exporter la sauvegarde (.json)</button><button class="btn" id="bexcel">Exporter pour l'Excel (.csv)</button><button class="btn" id="bexpcsv">Opérations pour un tableur (.csv)</button></div>
      <p class="mut" style="font-size:14px">Le fichier « pour l'Excel » a le format N26 : la macro ImporterCSV de ton classeur le lit et ignore les opérations déjà présentes.</p>
-     <div class="row"><button class="btn" id="bhist">Versions précédentes</button><label class="btn filebtn">Restaurer une sauvegarde<input type="file" id="bimp" accept=".json,application/json"></label></div>
+     <div class="row"><button class="btn" id="bhist">Versions précédentes</button><label class="btn filebtn">Importer un ancien relevé (.csv)<input type="file" id="csvold" accept=".csv,text/csv,text/plain"></label><label class="btn filebtn">Restaurer une sauvegarde<input type="file" id="bimp" accept=".json,application/json"></label></div>
+     <div class="row"><button class="btn" id="bupd">Vérifier les mises à jour</button><span class="mut" style="font-size:14px">Version ${esc(BUILD)}</span></div>
      <p class="mut" style="font-size:14px">${S.ops.length.toLocaleString("fr-FR")} opérations · ${S.rules.length} règles · ${C.releveMonths(S).length} relevé(s)${lastSaved ? " · enregistré le " + new Date(lastSaved).toLocaleString("fr-FR") : ""}</p></div>
    </div>
   </div>`;
@@ -1243,7 +1460,7 @@ async function onCSV(file) {
   if (r.order === "mdy") warn.push("Dates lues au format américain (mois/jour/année).");
   modal(`<h2>Import du relevé</h2><p class="mut" style="margin:0">${esc(file.name)} · format ${esc(r.format)}</p>
   <div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:14px"><div class="kpi"><small>Nouvelles opérations</small><b>${fr.length.toLocaleString("fr-FR")}</b></div><div class="kpi"><small>Doublons ignorés</small><b>${d.dup.toLocaleString("fr-FR")}</b></div></div>
-  ${fr.length ? `<p>Du ${dFull(ds[0])} au ${dFull(ds[ds.length - 1])}. ${nac ? `<b>${nac}</b> resteront à classer.` : tracked ? "Toutes celles du compte suivi sont reconnues par tes règles." : ""}</p>
+  ${fr.length ? `<p>Du ${dFull(ds[0])} au ${dFull(ds[ds.length - 1])}. ${nac ? `<b>${nac}</b> ne sont pas reconnues par tes règles : celles dont le marchand est sûr seront classées toutes seules.` : tracked ? "Toutes celles du compte suivi sont reconnues par tes règles." : ""}</p>
   <p class="mut" style="font-size:14px;margin:0">Comptes : ${Object.entries(accs).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([a, n]) => `${esc(a)} (${n.toLocaleString("fr-FR")})`).join(", ")}${Object.keys(accs).length > 4 ? "…" : ""}</p>
   <h3>Aperçu</h3>${sample}` : "<p>Tout ce fichier est déjà importé.</p>"}
   ${warn.map(w => `<p class="banner" style="display:block;margin:10px 0 0">${w}</p>`).join("")}
@@ -1257,17 +1474,35 @@ async function onCSV(file) {
         S.ops.push(...fr);
         S.imports = (S.imports || []).concat([{ id: imp, at: todayISO(), file: file.name, n: fr.length }]).slice(-20);
         closeModal();
-        if (route() !== "cloture") UI.ops = { m: "", p: nac ? C.A_CLASSER : "", q: "", other: false, n: 80 };
-        changed(true); saveNow().catch(() => { });
-        toast(`${fr.length} opération${fr.length > 1 ? "s" : ""} importée${fr.length > 1 ? "s" : ""}`);
+        recompute();
+        const na = autoSure(imp), left = S.ops.reduce((n, o, i) => n + (o.imp === imp && CLS[i] === C.A_CLASSER ? 1 : 0), 0);
+        const inCl = route() === "cloture";
+        if (!inCl) { UI.ops = { m: "", p: left ? C.A_CLASSER : "", q: "", other: false, n: 80 }; if (route() !== "operations") location.hash = "operations"; }
+        if (inCl && UI.cl && (clSteps()[UI.cl.step] || [])[0] === "releve") { UI.cl.step++; UI.cl.i = 0; }
+        changed(false); saveNow().catch(() => { });
+        toast(`${fr.length.toLocaleString("fr-FR")} opération${fr.length > 1 ? "s" : ""} importée${fr.length > 1 ? "s" : ""}${na ? ` · ${na.toLocaleString("fr-FR")} classée${na > 1 ? "s" : ""} toute${na > 1 ? "s" : ""} seule${na > 1 ? "s" : ""}` : ""}`);
+        if (left >= 5 && !inCl) { TRI.skip.clear(); triDialog(`Import terminé : ${fr.length.toLocaleString("fr-FR")} opérations ajoutées${na ? `, dont ${na.toLocaleString("fr-FR")} classées toutes seules` : ""}.`); }
       }
     });
+}
+// Applies the "sure" suggestions of the merchants present in an import, without asking
+function autoSure(imp) {
+  const M = C.learn(S, CLS), G = C.groupsToClassify(S, CLS, M);
+  const sure = G.filter(g => g.p && g.c >= 0.84 && (g.src === "appris" || g.src === "connu") && g.idx.some(i => S.ops[i].imp === imp));
+  if (!sure.length) return 0;
+  const before = CLS.reduce((n, p) => n + (p === C.A_CLASSER ? 1 : 0), 0);
+  for (const g of sure) {
+    if (g.kw) S.rules.unshift({ kw: g.kw, poste: g.p, auto: 1, imp });
+    for (const i of g.idx) if (S.ops[i].imp === imp && (!g.kw || !C.up(S.ops[i].txt || S.ops[i].lib).includes(g.kw))) S.ops[i].forced = g.p;
+  }
+  recompute();
+  return before - CLS.reduce((n, p) => n + (p === C.A_CLASSER ? 1 : 0), 0);
 }
 function lastImport() { const l = (S.imports || []).slice(-1)[0]; return l && S.ops.some(o => o.imp === l.id) ? l : null; }
 async function undoImport() {
   const l = lastImport(); if (!l) return toast("Aucun import à annuler");
-  if (!(await ask("Annuler le dernier import ?", `${l.n.toLocaleString("fr-FR")} opérations importées le ${dFull(l.at)} depuis « ${esc(l.file)} » seront retirées. Les postes forcés sur ces opérations seront perdus.`, "Retirer ces opérations", true))) return;
-  const before = S.ops.length; S.ops = S.ops.filter(o => o.imp !== l.id); S.imports = S.imports.filter(x => x.id !== l.id);
+  if (!(await ask("Annuler le dernier import ?", `${l.n.toLocaleString("fr-FR")} opérations importées le ${dFull(l.at)} depuis « ${esc(l.file)} » seront retirées. Les postes forcés sur ces opérations${S.rules.some(r => r.imp === l.id) ? " et les règles créées automatiquement à cet import" : ""} seront aussi retirés.`, "Retirer ces opérations", true))) return;
+  const before = S.ops.length; S.ops = S.ops.filter(o => o.imp !== l.id); S.imports = S.imports.filter(x => x.id !== l.id); S.rules = S.rules.filter(r => r.imp !== l.id);
   UI.ops = { m: "", p: "", q: "", other: false, n: 80 }; UI.month = null;
   changed(true); saveNow().catch(() => { }); toast(`${before - S.ops.length} opérations retirées`);
 }
@@ -1279,6 +1514,170 @@ function errBox(v, err) {
   <div class="row">${li ? `<button class="btn p" id="bundo">Annuler le dernier import (${li.n.toLocaleString("fr-FR")} opérations)</button>` : ""}<button class="btn" id="bhist">Versions précédentes</button><button class="btn" id="errcopy">Copier le détail pour Claude</button></div></div>`;
 }
 
+/* ---------- classement assisté ---------- */
+const TRI = { skip: new Set(), f: "all", n: 25, pick: {}, claude: {}, ask: null, mode: "list", head: "", imp: null };
+const KIND_FR = { "PRESENTMENT": "carte", "DEBIT TRANSFER": "virement émis", "CREDIT TRANSFER": "virement reçu", "DIRECT DEBIT": "prélèvement", "MASTERCARD PAYMENT": "carte" };
+const triLvl = g => !g.p ? "inc" : g.c >= 0.84 ? "sur" : "prob";
+const nAC = () => CLS.reduce((n, p) => n + (p === C.A_CLASSER ? 1 : 0), 0);
+function triGroups() {
+  const M = C.learn(S, CLS);
+  const G = C.groupsToClassify(S, CLS, M).filter(g => !TRI.skip.has(g.key));
+  for (const g of G) {
+    const cl = TRI.claude[g.key];
+    if (cl && triLvl(g) !== "sur") { g.p = cl; g.c = 0.7; g.src = "claude"; }
+  }
+  return G;
+}
+function triApply(list) {
+  const before = nAC();
+  for (const [g, p] of list) {
+    if (!p) continue;
+    if (g.kw) S.rules.unshift({ kw: g.kw, poste: p, auto: 1 });
+    for (const i of g.idx) if (!g.kw || !C.up(S.ops[i].txt || S.ops[i].lib).includes(g.kw)) S.ops[i].forced = p;
+    delete TRI.pick[g.key]; delete TRI.claude[g.key];
+  }
+  recompute(); markDirty(); render();
+  return before - nAC();
+}
+// Classe tout seul les marchands « sûrs » ; les règles/forçages portent l'id de l'import pour pouvoir annuler
+function triAuto(imp) {
+  TRI.skip.clear();
+  const G = triGroups().filter(g => triLvl(g) === "sur" && g.src !== "claude");
+  if (!G.length) return 0;
+  const before = nAC();
+  for (const g of G) {
+    if (g.kw) S.rules.unshift({ kw: g.kw, poste: g.p, auto: 1, imp });
+    for (const i of g.idx) if (!g.kw || !C.up(S.ops[i].txt || S.ops[i].lib).includes(g.kw)) { S.ops[i].forced = g.p; S.ops[i].fa = imp; }
+  }
+  recompute();
+  const n = before - nAC(), li = (S.imports || []).find(x => x.id === imp);
+  if (li && n) li.auto = n;
+  return n;
+}
+function undoAuto(imp) {
+  const li = (S.imports || []).find(x => x.id === imp), n = li && li.auto || 0;
+  S.rules = S.rules.filter(r => r.imp !== imp);
+  S.ops.forEach(o => { if (o.fa === imp) { delete o.forced; delete o.fa; } });
+  if (li) delete li.auto;
+  changed(true); toast(`Classement automatique annulé${n ? ` : ${n} opération${n > 1 ? "s" : ""} à classer de nouveau` : ""}`);
+}
+function triPeriod(g) {
+  const a = MC[+g.from.slice(5, 7) - 1] + " " + g.from.slice(0, 4), b = MC[+g.to.slice(5, 7) - 1] + " " + g.to.slice(0, 4);
+  return a === b ? a : a + " → " + b;
+}
+function triWhy(g) {
+  if (!g.p) return "Inconnu : choisis le poste";
+  if (g.src === "claude") return "Proposé par Claude";
+  if (g.src === "appris") return "Sûr : tu as déjà classé ce marchand ici";
+  if (g.src === "connu") return g.c >= 0.84 ? "Sûr : commerce connu" : "Probable : commerce connu, mais c'est une entrée d'argent";
+  return "Probable : ressemble à tes opérations de ce poste";
+}
+function triDialog(head, imp) {
+  if (head != null) TRI.head = head;
+  TRI.imp = imp || null;
+  TRI.mode = "list";
+  let cur = [];
+  const draw = keepScroll => {
+    const sh = $("#mbody"), top = keepScroll ? sh.scrollTop : 0;
+    if (TRI.mode === "claude") return drawClaude();
+    const G = triGroups(), cnt = { sur: 0, prob: 0, inc: 0 }, nops = G.reduce((s, g) => s + g.idx.length, 0);
+    G.forEach(g => cnt[triLvl(g)]++);
+    const ncl = G.filter(g => g.src === "claude").length;
+    if (!G.length) {
+      const sk = TRI.skip.size;
+      return modal(`<h2>Tout est classé</h2><div class="todo">${ICON.ok}<div>${sk ? `Il reste ${nAC().toLocaleString("fr-FR")} opération(s) mise(s) de côté avec « Plus tard ».` : "Toutes les opérations du compte suivi ont un poste."}</div></div>
+      <div class="foot">${sk ? '<button class="btn" data-m="unskip">Les revoir</button>' : ""}<button class="btn p" data-m="close">Fermer</button></div>`, a => { if (a === "unskip") { TRI.skip.clear(); return draw(); } closeModal(); });
+    }
+    if (TRI.f !== "all" && !cnt[TRI.f] && TRI.f !== "claude") TRI.f = "all";
+    cur = G.filter(g => TRI.f === "all" || (TRI.f === "claude" ? g.src === "claude" : triLvl(g) === TRI.f));
+    const chip = (f, label, n) => `<button data-m="f:${f}" aria-pressed="${TRI.f === f}">${label} (${n})</button>`;
+    const card = (g, i) => {
+      const p = TRI.pick[g.key] ?? g.p ?? "", lvl = triLvl(g), kind = KIND_FR[g.kind] || (g.kind ? g.kind.toLowerCase() : "");
+      return `<div class="tri"><div class="trh">${av(p || C.A_CLASSER)}<span class="pn"><b>${esc(g.lib || "(sans libellé)")}</b><span class="mut sub">${g.idx.length} opération${g.idx.length > 1 ? "s" : ""} · ${triPeriod(g)}${kind ? " · " + esc(kind) : ""}</span></span><b class="n ${g.tot > 0 ? "pos" : ""}">${sgn(g.tot, 2)}</b></div>
+      <div class="trs"><select class="sel" id="trp-${i}" aria-label="Poste pour ${esc(g.lib)}">${p ? "" : '<option value="">Choisir un poste…</option>'}${posteOpts(p)}</select><button class="btn p" data-m="ok:${i}">Valider</button></div>
+      <div class="trf"><p class="trw ${TRI.pick[g.key] && TRI.pick[g.key] !== g.p ? "man" : g.src === "claude" ? "cl" : lvl}"><i></i>${TRI.pick[g.key] && TRI.pick[g.key] !== g.p ? "Choisi par toi" : triWhy(g)}</p><button class="trskip" data-m="skip:${i}">Plus tard</button></div></div>`;
+    };
+    modal(`<h2>Classement assisté</h2>
+    ${TRI.head ? `<p style="margin:0 0 6px"><b>${esc(TRI.head)}</b>${TRI.imp && ((S.imports || []).find(x => x.id === TRI.imp) || {}).auto ? ` <button class="trskip" data-m="undoauto">Annuler le classement automatique</button>` : ""}</p>` : ""}
+    <p class="mut" style="margin:0">${nops.toLocaleString("fr-FR")} opération${nops > 1 ? "s" : ""} à classer, regroupée${nops > 1 ? "s" : ""} en ${G.length} marchand${G.length > 1 ? "s" : ""}. Les postes sont devinés d'après tes classements et une liste de commerces connus, sans rien envoyer. Chaque validation crée une règle pour les prochains imports.</p>
+    ${cnt.sur ? `<button class="btn p" data-m="allsur" style="width:100%;margin-top:14px">Valider les ${cnt.sur} suggestion${cnt.sur > 1 ? "s" : ""} sûre${cnt.sur > 1 ? "s" : ""}</button>` : ""}
+    ${ncl ? `<button class="btn" data-m="allcl" style="width:100%;margin-top:10px">Valider les ${ncl} proposition${ncl > 1 ? "s" : ""} de Claude</button>` : ""}
+    <div class="chips" style="margin-top:14px">${chip("all", "Tous", G.length)}${cnt.sur ? chip("sur", "Sûrs", cnt.sur) : ""}${cnt.prob ? chip("prob", "Probables", cnt.prob) : ""}${cnt.inc ? chip("inc", "Inconnus", cnt.inc) : ""}${ncl ? chip("claude", "Claude", ncl) : ""}</div>
+    <div class="trlist">${cur.slice(0, TRI.n).map(card).join("")}</div>
+    ${cur.length > TRI.n ? `<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-m="more">Afficher ${Math.min(25, cur.length - TRI.n)} de plus (${cur.length - TRI.n} restants)</button></div>` : ""}
+    ${cnt.inc + cnt.prob ? `<div class="callout" style="margin-top:16px"><b>Il en reste beaucoup d'inconnus ?</b><p class="mut" style="margin:4px 0 10px;font-size:14px">Claude peut deviner les autres commerces. Tu copies la demande, tu la colles dans l'app Claude, puis tu colles sa réponse ici. Seuls les noms des marchands et leurs montants moyens sont copiés.</p><button class="btn" data-m="claude">Demander à Claude</button></div>` : ""}
+    <div class="foot"><button class="btn p" data-m="close">Fermer</button></div>`, (a, el) => {
+      if (a === "close") return closeModal();
+      if (a === "undoauto") { undoAuto(TRI.imp); TRI.head = "Classement automatique annulé."; TRI.imp = null; return draw(); }
+      if (a === "more") { TRI.n += 25; return draw(true); }
+      if (a.startsWith("f:")) { TRI.f = a.slice(2); TRI.n = 25; return draw(); }
+      if (a === "change" && el.id && el.id.startsWith("trp-")) { const g = cur[+el.id.slice(4)]; if (g) TRI.pick[g.key] = el.value; const w = el.closest(".tri").querySelector(".trw"); if (w && el.value !== g.p) { w.className = "trw man"; w.innerHTML = "<i></i>Choisi par toi"; } return; }
+      if (a.startsWith("skip:")) { const g = cur[+a.slice(5)]; if (g) TRI.skip.add(g.key); return draw(true); }
+      if (a.startsWith("ok:")) {
+        const i = +a.slice(3), g = cur[i], p = document.getElementById("trp-" + i)?.value;
+        if (!g) return;
+        if (!p) { toast("Choisis d'abord un poste"); return document.getElementById("trp-" + i)?.focus(); }
+        const n = triApply([[g, p]]); toast(`${n} opération${n > 1 ? "s" : ""} → ${p}`); return draw(true);
+      }
+      if (a === "allsur" || a === "allcl") {
+        const L = G.filter(g => a === "allsur" ? triLvl(g) === "sur" && g.src !== "claude" : g.src === "claude").map(g => [g, TRI.pick[g.key] || g.p]);
+        const n = triApply(L); toast(`${n.toLocaleString("fr-FR")} opération${n > 1 ? "s" : ""} classée${n > 1 ? "s" : ""}`); return draw();
+      }
+      if (a === "claude") { TRI.mode = "claude"; return draw(); }
+    });
+    if (keepScroll) sh.scrollTop = top;
+  };
+  const drawClaude = () => {
+    const G = triGroups().filter(g => triLvl(g) !== "sur").slice(0, 150);
+    TRI.ask = G.map(g => g.key);
+    const postes = S.postes.filter(p => !hidden().has(p.nom)).map(p => `- ${p.nom} (${TYPES[p.type].toLowerCase()})`).concat([`- ${S.hb}`]).join("\n");
+    const lines = G.map((g, k) => { const kind = KIND_FR[g.kind] || "opération"; return `${k + 1}. ${g.lib} — ${g.idx.length} × ${kind}, ${eur(g.tot / g.idx.length, 2)} en moyenne`; }).join("\n");
+    const prompt = `Je classe les opérations de mon compte bancaire (France) dans mes postes de budget. Pour chaque marchand ci-dessous, donne le poste le plus probable parmi ma liste.\n\nRéponds uniquement par une ligne par marchand, au format « numéro = poste », en recopiant exactement le nom du poste. Mets « ? » si tu ne sais vraiment pas.\n\nMes postes :\n${postes}\n\nMarchands (montant négatif = dépense) :\n${lines}`;
+    modal(`<h2>Demander à Claude</h2>
+    <p class="mut" style="margin:0">${G.length} marchand${G.length > 1 ? "s" : ""} non sûr${G.length > 1 ? "s" : ""}${triGroups().filter(g => triLvl(g) !== "sur").length > 150 ? " (les 150 plus fréquents)" : ""}.</p>
+    <h3>1. Copie la demande</h3>
+    <textarea class="in" id="clq" readonly rows="5" style="width:100%;font-size:13px;font-family:inherit">${esc(prompt)}</textarea>
+    <div class="row" style="margin-top:8px"><button class="btn p" data-m="copy">Copier</button>${navigator.share ? '<button class="btn" data-m="share">Partager vers Claude</button>' : ""}</div>
+    <h3>2. Colle-la dans l'app Claude, puis colle sa réponse ici</h3>
+    <textarea class="in" id="cla" rows="6" style="width:100%;font-size:14px;font-family:inherit" placeholder="1 = Courses alimentaires&#10;2 = Restaurants / sorties&#10;…"></textarea>
+    <p class="mut" id="clr" style="font-size:14px"></p>
+    <div class="foot"><button class="btn" data-m="back">Retour</button><button class="btn p" data-m="read">Appliquer la réponse</button></div>`, async (a, el) => {
+      if (a === "back") { TRI.mode = "list"; return draw(); }
+      if (a === "copy") {
+        try { await navigator.clipboard.writeText(prompt); toast("Demande copiée"); }
+        catch (e) { const t = $("#clq"); t.focus(); t.select(); try { document.execCommand("copy"); toast("Demande copiée"); } catch (e2) { toast("Sélectionne le texte et copie-le"); } }
+        return;
+      }
+      if (a === "share") { try { await navigator.share({ text: prompt }); } catch (e) { } return; }
+      if (a === "input" && el.id === "cla") { const r = triParse(el.value); $("#clr").textContent = el.value.trim() ? `${r.ok} poste${r.ok > 1 ? "s" : ""} reconnu${r.ok > 1 ? "s" : ""}${r.bad ? `, ${r.bad} ligne${r.bad > 1 ? "s" : ""} non reconnue${r.bad > 1 ? "s" : ""}` : ""}.` : ""; return; }
+      if (a === "read") {
+        const r = triParse($("#cla").value);
+        if (!r.ok) { $("#clr").textContent = "Aucune ligne « numéro = poste » reconnue. Colle la réponse complète de Claude."; return; }
+        Object.assign(TRI.claude, r.map);
+        TRI.mode = "list"; TRI.f = "claude"; TRI.n = 25; draw();
+        toast(`${r.ok} proposition${r.ok > 1 ? "s" : ""} de Claude : vérifie puis valide`);
+      }
+    });
+  };
+  draw();
+}
+function triParse(txt) {
+  const norm = s => C.up(s).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Z0-9]+/g, "");
+  const names = S.postes.map(p => p.nom).concat([S.hb]).map(n => [n, norm(n)]);
+  const map = {}; let ok = 0, bad = 0;
+  for (const line of String(txt || "").split(/\r?\n/)) {
+    const m = line.replace(/[*_`»«"]/g, "").match(/^\s*[-•]?\s*(\d{1,3})\s*[.):=–—\-]+\s*(.+?)\s*$/);
+    if (!m) continue;
+    const key = (TRI.ask || [])[+m[1] - 1], v = m[2].replace(/\s*\(.*$/, "").trim();
+    if (!key) { bad++; continue; }
+    if (/^\?+$/.test(v)) continue;
+    const n = norm(v);
+    const hit = names.find(x => x[1] === n) || (n.length >= 5 && names.find(x => x[1].startsWith(n) || n.startsWith(x[1].slice(0, Math.max(8, x[1].length - 6)))));
+    if (hit) { map[key] = hit[0]; ok++; } else bad++;
+  }
+  return { map, ok, bad };
+}
+
 /* ---------- assistant de clôture du mois ---------- */
 const PEA_ID = "i5";
 const STEPS = [["releve", "Relevé bancaire"], ["classer", "Opérations à classer"], ["soldes", "Soldes des comptes"], ["pea", "PEA"], ["autres", "Autres lignes"], ["recap", "Récapitulatif"]];
@@ -1287,7 +1686,12 @@ const prevRel = m => { const ms = C.releveMonths(S).filter(x => x < m); return m
 const relVal = (m, id) => { const v = (S.releves[m] || {})[id]; return v == null || v === "" ? null : Number(v); };
 const lastDay = m => { const d = new Date(+m.slice(0, 4), +m.slice(5, 7), 0); return d.getDate() + " " + MOIS[d.getMonth()]; };
 function clMonthDefault() { const lm = addM(thisMonth(), -1); return (S.clotures || {})[lm] ? thisMonth() : lm; }
-function clSteps() { return STEPS.filter(s => s[0] !== "pea" || S.items.some(it => it.id === PEA_ID)); }
+// Steps with nothing to do are left out: "classer" only while the month has unclassified operations
+function clSteps() {
+  const m = UI.cl && UI.cl.m, todo = m && S.ops.some((o, i) => CLS[i] === C.A_CLASSER && o.d.startsWith(m));
+  return STEPS.filter(s => (s[0] !== "pea" || S.items.some(it => it.id === PEA_ID)) && (s[0] !== "classer" || todo));
+}
+const clImported = m => { const comp = C.up(S.settings.compte), end = m + "-" + String(new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate() - 2).padStart(2, "0"); return S.ops.some(o => C.up(o.acc) === comp && o.d >= end); };
 function startCloture(m) { UI.cl = { m: m || clMonthDefault(), step: 0, i: 0, skip: [] }; go("cloture"); }
 function askedItems(m) {
   const pm = prevRel(m);
@@ -1309,9 +1713,10 @@ function vCloture() {
   if (st === "releve") {
     const n = S.ops.filter(o => o.d.startsWith(m) && C.up(o.acc) === comp).length;
     const last = S.ops.reduce((a, o) => o.d > a ? o.d : a, "");
-    body = `<h2>Importe ton relevé N26</h2><p>Exporte depuis N26 le CSV qui couvre ${mn} jusqu'au ${lastDay(m)}, puis dépose-le ici. Les opérations déjà présentes sont ignorées.</p>
+    const done = clImported(m);
+    body = `<h2>${done ? "Relevé déjà importé" : "Importe ton relevé N26"}</h2><p>${done ? `Les opérations de ${mn} sont là jusqu'à la fin du mois. Tu peux passer à la suite.` : `Exporte depuis N26 le CSV qui couvre ${mn} jusqu'au ${lastDay(m)}, puis dépose-le ici. Les opérations déjà présentes sont ignorées, et celles dont le marchand est connu sont classées toutes seules.`}</p>
     <div class="card"><div class="rec"><span>Opérations de ${mn} déjà importées</span><b class="n">${n}</b></div><div class="rec" style="border:0"><span>Dernière opération connue</span><b class="n">${last ? dFull(last) : "–"}</b></div>
-    <div class="row"><label class="btn p filebtn">Importer le CSV<input type="file" id="csvf" accept=".csv,text/csv,text/plain"></label></div></div>${clFoot()}`;
+    <div class="row"><label class="btn${done ? "" : " p"} filebtn">${done ? "Importer un autre CSV" : "Importer le CSV"}<input type="file" id="csvf" accept=".csv,text/csv,text/plain"></label></div></div>${clFoot(done ? null : '<button class="btn" data-clnav="1">Passer</button>')}`;
   } else if (st === "classer") {
     const list = S.ops.map((o, i) => i).filter(i => CLS[i] === C.A_CLASSER && S.ops[i].d.startsWith(m) && !cl.skip.includes(i));
     if (!list.length) {
@@ -1320,12 +1725,13 @@ function vCloture() {
     } else {
       const i = list[0], o = S.ops[i], freq = {};
       S.ops.forEach((x, k) => { const p = CLS[k]; if (p && p !== C.A_CLASSER && p !== C.AUTRE && (x.amt > 0) === (o.amt > 0)) freq[p] = (freq[p] || 0) + 1; });
-      const top = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 8).map(x => x[0]);
+      const sg = C.suggest(C.learn(S, CLS), o);
+      const top = [...new Set([...(sg ? [sg.p] : []), ...Object.entries(freq).sort((a, b) => b[1] - a[1]).map(x => x[0])])].slice(0, 8);
       body = `<h2>${list.length} opération${list.length > 1 ? "s" : ""} à classer</h2>
       <div class="card"><div class="mut">${dFull(o.d)}</div><div style="font-size:20px;font-weight:700;margin-top:2px;overflow-wrap:anywhere">${esc(o.lib || "(sans libellé)")}</div><div class="big ${o.amt > 0 ? "pos" : ""}" style="text-align:left;min-height:0;margin-top:4px">${sgn(o.amt, 2)}</div>
       <details><summary class="mut" style="font-size:14px">Texte complet</summary><code>${esc(o.txt)}</code></details></div>
       <p style="margin:18px 0 0;font-weight:700">Dans quel poste ?</p>
-      <div class="pchips">${top.map(p => `<button data-clpick="${esc(p)}" data-cli="${i}">${av(p, "sm")}<span>${esc(p)}</span></button>`).join("")}</div>
+      <div class="pchips">${top.map(p => `<button data-clpick="${esc(p)}" data-cli="${i}"${sg && p === sg.p ? ' class="sugg"' : ""}>${av(p, "sm")}<span>${esc(p)}${sg && p === sg.p ? `<small>${sg.src === "appris" ? "Comme d'habitude" : sg.src === "connu" ? "Commerce connu" : "Suggestion"}</small>` : ""}</span></button>`).join("")}</div>
       <select class="sel" id="clother" data-cli="${i}" style="width:100%;margin-top:10px" aria-label="Autre poste"><option value="">Autre poste…</option>${posteOpts("")}</select>
       <label class="chk"><input type="checkbox" id="clrule" checked><span>Créer une règle pour classer automatiquement les prochaines</span></label>
       <label for="clkw" class="mut" style="display:block;font-size:14px;margin:8px 0 4px">Mot-clé de la règle</label><input class="in" id="clkw" value="${esc(o.lib.toUpperCase().trim())}" autocapitalize="characters">
@@ -1341,6 +1747,7 @@ function vCloture() {
       <div class="card"><div class="rec" style="border:0;padding-top:0"><span class="mut">${pm ? "Fin " + MOIS[+pm.slice(5, 7) - 1] : "Dernier relevé"}</span><b class="n">${prev == null ? "–" : eur(prev)}</b></div>
       ${kin("kv", cur != null ? cur : prev, "Solde " + it.nom)}<div class="live" id="kvlive" data-prev="${prev == null ? "" : prev}"></div>${keypad()}
       <p class="mut" style="font-size:13px;margin:10px 0 0">Tu peux taper un calcul : 23 104 + 150.</p></div>
+      ${items.length - cl.i > 1 ? `<button class="btn wide" data-clsameall="1" style="width:100%;margin-top:12px">Inchangé pour ${cl.i ? "les" : "tous les"} ${items.length - cl.i} compte${items.length - cl.i > 1 ? "s" : ""} restant${items.length - cl.i > 1 ? "s" : ""}</button>` : ""}
       ${clFoot(`<button class="btn p" data-clset="${it.id}">Valider</button>`, `<button class="btn" data-clsame="${it.id}">Inchangé</button>`)}`;
     }
   } else if (st === "pea") {
@@ -1355,11 +1762,12 @@ function vCloture() {
     ${clFoot('<button class="btn p" data-clpea="1">Valider</button>')}`;
   } else if (st === "autres") {
     const asked = new Set(askedItems(m).map(it => it.id));
+    let nrow = 0;
     const rows = ["liq", "pla", "bie", "det"].map(c => {
-      const its = S.items.filter(it => it.cat === c && it.id !== PEA_ID && !asked.has(it.id)); if (!its.length) return "";
+      const its = S.items.filter(it => it.cat === c && it.id !== PEA_ID && !asked.has(it.id)); if (!its.length) return ""; nrow += its.length;
       return `<div class="cat"><span><span class="dot" style="background:${CCOL[c]}"></span>${CATS[c]}</span></div>` + its.map(it => { const v = relVal(m, it.id), p = pm ? relVal(pm, it.id) : null; return `<div class="fld"><label for="ao-${it.id}">${esc(it.nom)}<br><span class="mut" style="font-size:13px"><input type="checkbox" data-ask="${it.id}" style="width:16px;height:16px;vertical-align:-2px"${it.ask === true ? " checked" : ""}> à demander chaque mois</span></label><input class="in" inputmode="decimal" id="ao-${it.id}" data-ao="${it.id}" value="${esc(fmtIn(v != null ? v : p))}" placeholder="0"></div>`; }).join("");
     }).join("");
-    body = `<h2>Autres lignes</h2><p class="mut" style="margin:6px 0 0">Reprises du relevé précédent : corrige seulement ce qui a changé.</p><div class="card" style="padding-top:4px">${rows || '<p class="mut">Rien d\'autre.</p>'}</div>${clFoot('<button class="btn p" data-clautres="1">Valider</button>')}`;
+    body = `<h2>Autres lignes</h2><p class="mut" style="margin:6px 0 0">Immobilier, véhicule, dettes… Elles sont reprises du relevé précédent.</p>${rows ? `<details class="card clmore"><summary>Voir ou modifier les ${nrow} lignes</summary>${rows}</details>` : '<p class="mut">Rien d\'autre.</p>'}${clFoot('<button class="btn p" data-clautres="1">Rien n\'a changé</button>')}`;
   } else {
     const y = m.slice(0, 4), j = +m.slice(5, 7) - 1, B = bud(y), has = B.nops[j] > 0;
     const P = C.patri(S, m), ser = C.patriSerie(S), cur = ser.find(x => x.m === m), PP = pm ? C.patri(S, pm) : null;
@@ -1449,9 +1857,12 @@ $("#banner").addEventListener("click", async e => {
 $("#app").addEventListener("click", async e => {
   const b = e.target.closest("button,a,[data-pick]"); if (!b) return;
   const d = b.dataset;
+  if (d.bsec) { if (UI.bopen.has(d.bsec)) UI.bopen.delete(d.bsec); else UI.bopen.add(d.bsec); return render(); }
+  if (d.more) { UI[d.more] = !UI[d.more]; return render(); }
   if (d.pick != null) { const s = b.closest("svg"); UI.month = s.dataset.y + "-" + pad(+d.pick + 1); return render(); }
   if (d.go) return go(d.go);
   if (d.mnav) { const m = addM(UI.month || defMonth(), +d.mnav); UI.month = m; return render(); }
+  if (d.tri != null) { e.preventDefault(); TRI.skip.clear(); return triDialog(""); }
   if (d.filter != null) { e.preventDefault(); UI.ops = { m: d.fm || "", p: d.filter, q: "", other: d.filter === C.AUTRE, n: 80 }; return go("operations"); }
   if (d.focus) UI.focus = d.focus;
   if (d.rel) { e.preventDefault(); UI.rel = d.rel; return go("patrimoine"); }
@@ -1471,6 +1882,11 @@ $("#app").addEventListener("click", async e => {
   if (d.clnav) { const cl = UI.cl, st = clSteps()[cl.step][0]; if (+d.clnav < 0 && st === "soldes" && cl.i > 0) { cl.i--; return render(); } cl.step = Math.max(0, cl.step + +d.clnav); cl.i = 0; render(); return window.scrollTo(0, 0); }
   if (d.clgo) { UI.cl.step = clSteps().findIndex(x => x[0] === d.clgo); UI.cl.i = 0; UI.cl.skip = []; return render(); }
   if (d.clpick) return clPick(+d.cli, d.clpick);
+  if (d.clsameall) {
+    const m = UI.cl.m, pm = prevRel(m), items = askedItems(m); S.releves[m] = S.releves[m] || {};
+    for (const it of items.slice(UI.cl.i)) { const v = (pm ? relVal(pm, it.id) : null) ?? relVal(m, it.id); if (v != null) S.releves[m][it.id] = v; }
+    BC = {}; markDirty(); toast("Soldes repris du mois précédent"); return clNext();
+  }
   if (d.clskip != null) { UI.cl.skip.push(+d.clskip); return render(); }
   if (d.clsame) { const pm = prevRel(UI.cl.m), v = (pm ? relVal(pm, d.clsame) : null) ?? relVal(UI.cl.m, d.clsame); return clSet(d.clsame, v, true); }
   if (d.clset) { const v = C.evalExpr($("#kv").value); if (v == null && $("#kv").value.trim() !== "") return toast("Montant non reconnu"); return clSet(d.clset, v); }
@@ -1492,6 +1908,7 @@ $("#app").addEventListener("click", async e => {
     case "bedit": UI.editPrev = !UI.editPrev; return render();
     case "bauto": return prevDialog();
     case "bundo": return undoImport();
+    case "bupd": return checkUpdate(true);
     case "errcopy": try { await navigator.clipboard.writeText(LASTERR || ""); toast("Détail copié : colle-le dans ta conversation avec Claude"); } catch (er) { toast("Copie refusée"); } return;
     case "bcopy": { const y = UI.year || thisMonth().slice(0, 4); S.prevu[y] = JSON.parse(JSON.stringify(S.prevu[String(+y - 1)] || {})); toast("Prévus repris"); return changed(); }
     case "showac": UI.ops = { m: "", p: C.A_CLASSER, q: "", other: false, n: 80 }; return render();
@@ -1523,7 +1940,8 @@ $("#app").addEventListener("change", async e => {
   if (t.id === "fm") { UI.ops.m = t.value; UI.ops.n = 80; return render(); }
   if (t.id === "fp") { UI.ops.p = t.value; UI.ops.n = 80; return render(); }
   if (t.id === "fo") { UI.ops.other = t.checked; return render(); }
-  if (t.id === "csvf" && t.files[0]) { const f = t.files[0]; t.value = ""; return onCSV(f); }
+  if ((t.id === "csvf" || t.id === "csvold") && t.files[0]) { const f = t.files[0]; t.value = ""; return onCSV(f); }
+  if (t.id === "sallp") { S.settings.allPostes = t.checked; HIDC = null; return changed(); }
   if (t.id === "pmonth") { UI.rel = t.value; return render(); }
   if (t.id === "pnew" && t.value) { UI.rel = t.value; return render(); }
   if (d.pv != null) { const y = UI.year || thisMonth().slice(0, 4), v = num(t.value); S.prevu[y] = S.prevu[y] || {}; if (v == null) delete S.prevu[y][d.pv]; else S.prevu[y][d.pv] = v; BC = {}; return markDirty(); }
@@ -1542,6 +1960,7 @@ let qT;
 $("#app").addEventListener("focusin", e => { if (e.target.classList && e.target.classList.contains("kpf")) UI.kpT = e.target.id; });
 $("#app").addEventListener("input", e => {
   if (e.target.classList && e.target.classList.contains("kpf")) clLive();
+  if (e.target.dataset && e.target.dataset.ao != null) { const b = document.querySelector("[data-clautres]"); if (b) b.textContent = "Valider"; }
   if (e.target.dataset && e.target.dataset.pv != null) { const h = document.getElementById("pvh-" + e.target.id.slice(3)), v = num(e.target.value); if (h) h.textContent = v == null ? "" : "soit " + eur(v * 12, 0) + " sur l'année"; }
   if (e.target.id === "fq") { clearTimeout(qT); qT = setTimeout(() => { UI.ops.q = e.target.value; UI.ops.n = 80; const pos = e.target.selectionStart; render(); const n = $("#fq"); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (er) { } } }, 250); }
   if (e.target.id === "rq") { clearTimeout(qT); qT = setTimeout(() => { UI.rq = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#rq"); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (er) { } } }, 250); }
@@ -1553,7 +1972,7 @@ $("#app").addEventListener("keydown", e => {
   if (e.target.id === "pv1" || e.target.id === "pv2") { e.preventDefault(); const b = document.querySelector("[data-clpea]"); if (b) b.click(); }
 });
 window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { if (dirty) saveNow().catch(() => { }); } else checkRemote(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { if (dirty) saveNow().catch(() => { }); } else { checkRemote(); if (Date.now() - LASTUPD > 10 * 60 * 1000) checkUpdate(false); } });
 setInterval(() => { if (document.visibilityState === "visible") checkRemote(); }, 60000);
 // tooltip
 const tip = $("#tip"); let tipT;
