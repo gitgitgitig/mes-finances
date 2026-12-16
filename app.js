@@ -1,9 +1,9 @@
-/* Mes finances : version 20261214-160836 (fichier unique : moteur, chiffrement, interface) */
+/* Mes finances : version 20261216-123621 (fichier unique : moteur, chiffrement, interface) */
 {
-const BUILD = "20261214-160836";
+const BUILD = "20261216-123621";
 const CORE = (() => {
   const HB_DEFAULT = "Hors budget (virement / exceptionnel)";
-  const A_CLASSER = "À classer";
+  const A_CLASSER = "Sans catégorie";
   const AUTRE = "Autre compte (ignoré)";
   const ABO_POSTE = "Abonnements (streaming, sport…)";
   const FREQ = { "Mensuel": 1, "Hebdomadaire": 52 / 12, "Trimestriel": 1 / 3, "Semestriel": 1 / 6, "Annuel": 1 / 12 };
@@ -246,7 +246,7 @@ const CORE = (() => {
   function toN26(ops, cls) {
     const q = v => { const t = String(v == null ? "" : v).replace(/[\r\n]+/g, " "); return /[",]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
     const head = ["Booking Date", "Value Date", "Partner Name", "Partner Iban", "Type", "Payment Reference", "Account Name", "Amount (EUR)", "Original Amount", "Original Currency", "Exchange Rate", "Poste (appli)", "Poste force (appli)"];
-    const rows = ops.map((o, i) => { const p = opParts(o); return [o.d, o.d, o.lib, "", p.ty, p.ref, o.acc, o.amt.toFixed(2), "", "", "", cls ? cls[i] : "", o.forced || ""].map(q).join(","); });
+    const rows = ops.map((o, i) => { const p = opParts(o); return [o.d, o.d, o.lib, "", p.ty, p.ref, o.acc, o.amt.toFixed(2), "", "", "", cls ? (cls[i] === A_CLASSER ? "À classer" : cls[i]) : "", o.forced || ""].map(q).join(","); });
     return head.map(q).join(",") + "\r\n" + rows.join("\r\n") + "\r\n";
   }
 
@@ -787,7 +787,7 @@ function gateSetup(reset) {
   ${reset ? '<p class="err">Le coffre actuel sera remplacé et ne pourra plus être lu.</p>' : ""}
   <div class="row"><button class="btn p" id="screate" disabled>Créer le coffre</button></div><p id="serr" class="err"></p>`);
 }
-const dataInfo = d => `${(d.ops || []).length.toLocaleString("fr-FR")} opérations, ${(d.rules || []).length} règles, ${Object.keys(d.releves || {}).length} relevé(s) de patrimoine, ${(d.abos || []).length} abonnement(s)`;
+const dataInfo = d => `${(d.ops || []).length.toLocaleString("fr-FR")} opérations, ${(d.rules || []).length} mots-clés, ${Object.keys(d.releves || {}).length} relevé(s) de patrimoine, ${(d.abos || []).length} abonnement(s)`;
 function setupReady() { const ok = $("#kok")?.checked && (setupData || $("#sempty")?.checked); const b = $("#screate"); if (b) b.disabled = !ok; }
 function gateUnlock(msg) {
   phase = "unlock";
@@ -972,7 +972,7 @@ const IC = {
   ask: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .9-1 1.7"/><circle cx="12" cy="16.8" r=".6"/>',
   wallet: '<path d="M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 7l12-3v3M16 13.5h2"/>'
 };
-const ICMAP = [[/salaire/i, "briefcase"], [/aide|apl/i, "umbrella"], [/prime|13e/i, "star"], [/rembours/i, "refund"], [/autres revenus/i, "plus"], [/loyer|immobilier/i, "home"], [/charges|électricité/i, "bolt"], [/assurance-vie/i, "umbrella"], [/assurance/i, "shield"], [/internet|téléphone/i, "wifi"], [/abonnement/i, "repeat"], [/crédit/i, "card"], [/impôt|taxe/i, "bank"], [/course|aliment/i, "cart"], [/carburant|transport/i, "fuel"], [/entretien|véhicule/i, "wrench"], [/restaurant|sortie/i, "fork"], [/loisir|hobb/i, "ticket"], [/vêtement/i, "shirt"], [/santé/i, "heart"], [/cadeau/i, "gift"], [/livret|ldds/i, "piggy"], [/^pea/i, "trend"], [/salariale|pee/i, "building"], [/projet/i, "target"], [/vacance|voyage/i, "plane"], [/divers|imprévu/i, "dots"], [/hors budget|autre compte/i, "swap"], [/à classer/i, "ask"]];
+const ICMAP = [[/salaire/i, "briefcase"], [/aide|apl/i, "umbrella"], [/prime|13e/i, "star"], [/rembours/i, "refund"], [/autres revenus/i, "plus"], [/loyer|immobilier/i, "home"], [/charges|électricité/i, "bolt"], [/assurance-vie/i, "umbrella"], [/assurance/i, "shield"], [/internet|téléphone/i, "wifi"], [/abonnement/i, "repeat"], [/crédit/i, "card"], [/impôt|taxe/i, "bank"], [/course|aliment/i, "cart"], [/carburant|transport/i, "fuel"], [/entretien|véhicule/i, "wrench"], [/restaurant|sortie/i, "fork"], [/loisir|hobb/i, "ticket"], [/vêtement/i, "shirt"], [/santé/i, "heart"], [/cadeau/i, "gift"], [/livret|ldds/i, "piggy"], [/^pea/i, "trend"], [/salariale|pee/i, "building"], [/projet/i, "target"], [/vacance|voyage/i, "plane"], [/divers|imprévu/i, "dots"], [/hors budget|autre compte/i, "swap"], [/à classer|sans catégorie/i, "ask"]];
 function posteIcon(nom) { for (const [re, k] of ICMAP) if (re.test(nom)) return k; return "wallet"; }
 function posteColor(nom) {
   if (nom === C.A_CLASSER) return "var(--neg)";
@@ -1009,7 +1009,7 @@ const CHARTS = {
       h += `<path class="gb" d="${barPath(cx - bw - 1.5, base, bw, base - y(rv[j]), 4)}" fill="var(--rev)" opacity="${on || B.nops[j] ? 1 : .35}"/><path class="gb" d="${barPath(cx + 1.5, base, bw, base - y(dp[j]), 4)}" fill="var(--dep)" opacity="${on || B.nops[j] ? 1 : .35}"/>`;
       if (on && !narrow && B.nops[j]) h += `<text x="${cx}" y="${Math.min(y(rv[j]), y(dp[j])) - 6}" text-anchor="middle" font-size="12" font-weight="700" fill="${B.solde[j] < 0 ? "var(--neg)" : "var(--ink)"}">${B.solde[j] < 0 ? "−" : "+"}${kfmt(Math.abs(B.solde[j]))}</text>`;
       h += `<text x="${cx}" y="${H - 9}" text-anchor="middle" font-size="12" fill="${on ? "var(--ink)" : "var(--mut)"}" font-weight="${on ? 800 : 500}">${narrow ? MOIS[j][0].toUpperCase() : MC[j]}</text>`;
-      const tip = `${cap(MOIS[j])} ${B.year}\nRevenus ${eur(rv[j])}\nDépenses ${eur(dp[j])}\nÉpargne ${eur(B.tot.epa[j])}\nSolde non affecté ${eur(B.solde[j])}`;
+      const tip = `${cap(MOIS[j])} ${B.year}\nRevenus ${eur(rv[j])}\nDépenses ${eur(dp[j])}\nÉpargne ${eur(B.tot.epa[j])}\nReste du mois ${eur(B.solde[j])}`;
       h += `<rect x="${ml + gw * j}" y="${mt - 18}" width="${gw}" height="${ih + mb + 18}" fill="transparent" data-tip="${esc(tip)}" data-pick="${j}" style="cursor:pointer"/>`;
     }
     s.innerHTML = h;
@@ -1058,11 +1058,11 @@ function vAccueil() {
   const al = [];
   const nac = S.ops.reduce((n, o, i) => n + (CLS[i] === C.A_CLASSER && o.d.startsWith(m) ? 1 : 0), 0);
   const nacAll = CLS.filter(p => p === C.A_CLASSER).length;
-  if (nacAll >= 10) al.push(["warn", `<b>${nacAll.toLocaleString("fr-FR")} opérations à classer</b> : lance le classement assisté`, `data-tri="1"`]);
-  else if (nac) al.push(["warn", `<b>${nac} opération${nac > 1 ? "s" : ""} à classer</b> en ${MOIS[j]}`, `data-filter="${C.A_CLASSER}" data-fm="${m}"`]);
-  else if (nacAll) al.push(["info", `<b>${nacAll} opération${nacAll > 1 ? "s" : ""} à classer</b> sur d'autres mois`, `data-filter="${C.A_CLASSER}" data-fm=""`]);
-  if (has && sol < 0) al.push(["bad", `<b>Mois dans le rouge</b> : solde non affecté de ${sgn(sol, 2)}`, `data-budm="${m}"`]);
-  deps.filter(d => d.t === "var" && d.p > 0 && d.v > d.p).slice(0, 3).forEach(d => al.push(["warn", `<b>${esc(d.nom)}</b> : ${eur(d.v, 0)} pour ${eur(d.p, 0)} prévus`, `data-filter="${esc(d.nom)}" data-fm="${m}"`]));
+  if (nacAll >= 10) al.push(["warn", `<b>${nacAll.toLocaleString("fr-FR")} opérations sans catégorie</b> : lance le classement assisté`, `data-tri="1"`]);
+  else if (nac) al.push(["warn", `<b>${nac} opération${nac > 1 ? "s" : ""} sans catégorie</b> en ${MOIS[j]}`, `data-filter="${C.A_CLASSER}" data-fm="${m}"`]);
+  else if (nacAll) al.push(["info", `<b>${nacAll} opération${nacAll > 1 ? "s" : ""} sans catégorie</b> sur d'autres mois`, `data-filter="${C.A_CLASSER}" data-fm=""`]);
+  if (has && sol < 0) al.push(["bad", `<b>Mois dans le rouge</b> : reste du mois de ${sgn(sol, 2)}`, `data-budm="${m}"`]);
+  deps.filter(d => d.t === "var" && d.p > 0 && d.v > d.p).slice(0, 3).forEach(d => al.push(["warn", `<b>${esc(d.nom)}</b> : ${eur(d.v, 0)} pour un budget de ${eur(d.p, 0)}`, `data-filter="${esc(d.nom)}" data-fm="${m}"`]));
   const lastRel = C.releveMonths(S).pop();
   if (lastRel && (S.releves[lastRel] || {}).i5 && S.peaVers[lastRel] == null) al.push(["info", `<b>Versements cumulés du PEA</b> à renseigner pour suivre ta plus-value`, `data-rel="${lastRel}" data-focus="peav"`]);
   const t0 = todayISO();
@@ -1084,15 +1084,15 @@ function vAccueil() {
     ${kpi("Revenus", "var(--hrev)", rev, delta(rev, PB.tot.rev[pj], true), spark(ser12(B.tot.rev), j, "var(--hrev)"))}
     ${kpi("Dépenses", "var(--hdep)", dep, delta(dep, PB.dep[pj], false), spark(ser12(B.dep), j, "var(--hdep)"))}
     ${kpi("Épargne", "var(--hepa)", epa, delta(epa, PB.tot.epa[pj], true), spark(ser12(B.tot.epa), j, "var(--hepa)"), has && rev ? ` · ${pct(epa / rev)}` : "")}
-    ${kpi("Solde non affecté", "", sol, delta(sol, PB.solde[pj], true), spark(ser12(B.solde), j, "#e9edf2"))}
+    ${kpi("Reste du mois", "", sol, delta(sol, PB.solde[pj], true), spark(ser12(B.solde), j, "#e9edf2"))}
    </div></section>
   <div class="grid2">
    <div>
     <div class="blk"><h2>À regarder</h2>${alRows}${more(al.length - 3, "amore", "points")}</div>
-    <div class="blk"><h2>Où est parti l'argent en ${MOIS[j]}</h2><p class="mut" style="margin:-6px 0 6px;font-size:14px">Réel / prévu. Vert : dans le prévu, rouge : dépassé.</p>${depRows || '<p class="mut">Aucune dépense.</p>'}${more(deps.length - 5, "dmore", "postes")}</div>
+    <div class="blk"><h2>Où est parti l'argent en ${MOIS[j]}</h2><p class="mut" style="margin:-6px 0 6px;font-size:14px">Réel / budget. Vert : dans le budget, rouge : dépassé.</p>${depRows || '<p class="mut">Aucune dépense.</p>'}${more(deps.length - 5, "dmore", "catégories")}</div>
    </div>
    <div>
-    <div class="blk"><h2>Patrimoine</h2>${lp ? `<div class="kpis two"><div class="kpi"><small>Net (${MC[+lp.m.slice(5, 7) - 1]} ${lp.m.slice(0, 4)})</small><b>${eur(lp.net, 0)}</b></div><div class="kpi"><small>Financier</small><b>${eur(lp.fin, 0)}</b></div></div>${compoBar(lp)}` : `<p class="mut">Aucun relevé : il sera saisi pendant la clôture du mois.</p>`}</div>
+    <div class="blk"><h2>Patrimoine</h2>${lp ? `<div class="kpis two"><div class="kpi"><small>Ce que je possède</small><b>${eur(lp.net, 0)}</b><small>fin ${MC[+lp.m.slice(5, 7) - 1]} ${lp.m.slice(0, 4)}</small></div><div class="kpi"><small>Argent disponible et placé</small><b>${eur(lp.fin, 0)}</b><small>sans les biens</small></div></div>${compoBar(lp)}` : `<p class="mut">Aucun relevé : il sera saisi pendant la clôture du mois.</p>`}</div>
    </div>
   </div>
   ${UI.more ? `<div class="blk"><h2>Revenus et dépenses en ${y}</h2><div class="legend" style="margin-top:0"><span><span class="dot" style="background:var(--rev)"></span>Revenus</span><span><span class="dot" style="background:var(--dep)"></span>Dépenses</span><span>Touche un mois pour l'ouvrir</span></div>
@@ -1126,25 +1126,25 @@ function vBudget() {
       const isAbo = r.nom === C.ABO_POSTE, raw = (S.prevu[y] || {})[r.nom];
       const over = (t === "fix" || t === "var") && p > 0 && v > p;
       const w = p > 0 && v != null ? Math.min(100, Math.max(0, v) / p * 100) : (v ? 100 : 0);
-      const right = UI.editPrev ? `<span class="n pvbox"><input class="in" inputmode="decimal" id="pv-${i}" data-pv="${esc(r.nom)}" value="${raw == null || raw === "" ? "" : String(raw).replace(".", ",")}" placeholder="${isAbo ? "auto " + C.aboMensuel(S.abos).toLocaleString("fr-FR") : "0"}" aria-label="Prévu par mois ${esc(r.nom)}"> <span class="mut">€/mois</span></span>`
+      const right = UI.editPrev ? `<span class="n pvbox"><input class="in" inputmode="decimal" id="pv-${i}" data-pv="${esc(r.nom)}" value="${raw == null || raw === "" ? "" : String(raw).replace(".", ",")}" placeholder="${isAbo ? "auto " + C.aboMensuel(S.abos).toLocaleString("fr-FR") : "0"}" aria-label="Budget par mois ${esc(r.nom)}"> <span class="mut">€/mois</span></span>`
         : `<span class="n"><b>${eur(v, 0)}</b> <span class="mut">/ ${p ? eur(p, 0) : "–"}</span>${g != null && Math.abs(g) >= 0.5 ? `<em class="chip ${g > 0 ? "pos" : "neg"}">${sgn(g)}</em>` : ""}</span>`;
-      return `<div class="prow b">${av(r.nom)}<span class="pn"><button class="lk" data-filter="${esc(r.nom)}" data-fm="${j == null ? y : y + "-" + pad(j + 1)}">${esc(r.nom)}</button>${isAbo ? ' <span class="tag">auto</span>' : ""}${UI.editPrev ? `<span class="mut sub" id="pvh-${i}">${raw != null && raw !== "" ? "soit " + eur(raw * 12, 0) + " sur l'année" : isAbo ? "calculé depuis tes abonnements" : ""}</span>` : j == null && nf ? `<span class="mut sub">${v ? eur(v / nf, 0) + " / mois en moyenne · " : ""}prévu ${eur(r.prevu, 0)} / mois</span>` : ""}</span>${right}${UI.editPrev ? "" : `<span class="pbar"><i style="width:${w.toFixed(1)}%;background:${over ? "var(--neg)" : (t === "fix" || t === "var") && p > 0 ? "var(--ok)" : TCOL[t]}"></i></span>`}</div>`;
-    }).join("") + (UI.editPrev ? "" : `<button class="lk morelk" data-bsec="${t}">${open ? "Replier" : rs.length ? `Voir ${rest === 1 ? "l'autre poste" : `les ${rest} autres postes`}${t === "fix" || t === "var" ? ", dans le prévu" : ""}` : `Voir ${rest === 1 ? "le poste" : `les ${rest} postes`}`}</button>`) + "</div>";
+      return `<div class="prow b">${av(r.nom)}<span class="pn"><button class="lk" data-filter="${esc(r.nom)}" data-fm="${j == null ? y : y + "-" + pad(j + 1)}">${esc(r.nom)}</button>${isAbo ? ' <span class="tag">auto</span>' : ""}${UI.editPrev ? `<span class="mut sub" id="pvh-${i}">${raw != null && raw !== "" ? "soit " + eur(raw * 12, 0) + " sur l'année" : isAbo ? "calculé depuis tes abonnements" : ""}</span>` : j == null && nf ? `<span class="mut sub">${v ? eur(v / nf, 0) + " / mois en moyenne · " : ""}budget ${eur(r.prevu, 0)} / mois</span>` : ""}</span>${right}${UI.editPrev ? "" : `<span class="pbar"><i style="width:${w.toFixed(1)}%;background:${over ? "var(--neg)" : (t === "fix" || t === "var") && p > 0 ? "var(--ok)" : TCOL[t]}"></i></span>`}</div>`;
+    }).join("") + (UI.editPrev ? "" : `<button class="lk morelk" data-bsec="${t}">${open ? "Replier" : rs.length ? `Voir ${rest === 1 ? "l'autre catégorie" : `les ${rest} autres catégories`}${t === "fix" || t === "var" ? ", dans le budget" : ""}` : `Voir ${rest === 1 ? "la catégorie" : `les ${rest} catégories`}`}</button>`) + "</div>";
   }
-  const grid = `<details style="margin-top:28px"><summary style="cursor:pointer;font-weight:700">Grille mois par mois ${y}</summary><div class="scroll"><table class="t grid12"><thead><tr><th>Poste</th>${MC.map(c => `<th class="n">${c}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>${["rev", "fix", "var", "epa"].map(t => `<tr class="sec"><td colspan="14">${TYPES[t]}</td></tr>` + B.rows.filter(r => r.type === t && (!hidden().has(r.nom) || r.m.some(v => v))).map(r => `<tr><td style="white-space:nowrap">${esc(r.nom)}</td>${r.m.map(v => `<td class="n">${v == null ? "" : Math.round(v).toLocaleString("fr-FR")}</td>`).join("")}<td class="n"><b>${Math.round(r.m.reduce((a, v) => a + (v || 0), 0)).toLocaleString("fr-FR")}</b></td></tr>`).join("")).join("")}
-   <tr class="sum"><td>Solde non affecté</td>${B.solde.map((v, k) => `<td class="n ${v < 0 ? "neg" : ""}">${B.filled[k] ? Math.round(v).toLocaleString("fr-FR") : ""}</td>`).join("")}<td class="n">${Math.round(B.solde.reduce((a, b) => a + b, 0)).toLocaleString("fr-FR")}</td></tr></tbody></table></div></details>`;
+  const grid = `<details style="margin-top:28px"><summary style="cursor:pointer;font-weight:700">Grille mois par mois ${y}</summary><div class="scroll"><table class="t grid12"><thead><tr><th>Catégorie</th>${MC.map(c => `<th class="n">${c}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>${["rev", "fix", "var", "epa"].map(t => `<tr class="sec"><td colspan="14">${TYPES[t]}</td></tr>` + B.rows.filter(r => r.type === t && (!hidden().has(r.nom) || r.m.some(v => v))).map(r => `<tr><td style="white-space:nowrap">${esc(r.nom)}</td>${r.m.map(v => `<td class="n">${v == null ? "" : Math.round(v).toLocaleString("fr-FR")}</td>`).join("")}<td class="n"><b>${Math.round(r.m.reduce((a, v) => a + (v || 0), 0)).toLocaleString("fr-FR")}</b></td></tr>`).join("")).join("")}
+   <tr class="sum"><td>Reste du mois</td>${B.solde.map((v, k) => `<td class="n ${v < 0 ? "neg" : ""}">${B.filled[k] ? Math.round(v).toLocaleString("fr-FR") : ""}</td>`).join("")}<td class="n">${Math.round(B.solde.reduce((a, b) => a + b, 0)).toLocaleString("fr-FR")}</td></tr></tbody></table></div></details>`;
   return `<div class="hd"><h1>Budget ${y}${j == null ? "" : " · " + MOIS[j]}</h1><div class="ctl"><select class="sel" id="byear" aria-label="Année">${ys.map(x => `<option${x === y ? " selected" : ""}>${x}</option>`).join("")}</select>
-   ${UI.editPrev ? "" : '<button class="btn" id="bauto">Ajuster les prévus</button>'}<button class="btn${UI.editPrev ? " p" : ""}" id="bedit">${UI.editPrev ? "Terminer" : "Modifier à la main"}</button></div></div>
+   ${UI.editPrev ? "" : '<button class="btn" id="bauto">Ajuster les budgets</button>'}<button class="btn${UI.editPrev ? " p" : ""}" id="bedit">${UI.editPrev ? "Terminer" : "Modifier à la main"}</button></div></div>
   <div class="chips" role="group" aria-label="Période">${chips}</div>
   <div class="kpis" style="margin-top:16px">
-   <div class="kpi"><small><span class="dot" style="background:var(--rev)"></span>Revenus</small><b>${eur(rv, 0)}</b><small>prévu ${eur(pr.rev * pfac, 0)}</small></div>
-   <div class="kpi"><small><span class="dot" style="background:var(--dep)"></span>Dépenses</small><b>${eur(dp, 0)}</b><small>prévu ${eur((pr.fix + pr.var) * pfac, 0)}</small></div>
-   <div class="kpi"><small><span class="dot" style="background:var(--epa)"></span>Épargne · ${rv ? pct(ep / rv) : "–"}</small><b>${eur(ep, 0)}</b><small>prévu ${eur(pr.epa * pfac, 0)}</small></div>
-   <div class="kpi"><small>Solde non affecté</small><b class="${so < 0 ? "neg" : ""}">${eur(so, 0)}</b><small>prévu ${eur(psol * pfac, 0)}</small></div>
+   <div class="kpi"><small><span class="dot" style="background:var(--rev)"></span>Revenus</small><b>${eur(rv, 0)}</b><small>budget ${eur(pr.rev * pfac, 0)}</small></div>
+   <div class="kpi"><small><span class="dot" style="background:var(--dep)"></span>Dépenses</small><b>${eur(dp, 0)}</b><small>budget ${eur((pr.fix + pr.var) * pfac, 0)}</small></div>
+   <div class="kpi"><small><span class="dot" style="background:var(--epa)"></span>Épargne · ${rv ? pct(ep / rv) : "–"}</small><b>${eur(ep, 0)}</b><small>budget ${eur(pr.epa * pfac, 0)}</small></div>
+   <div class="kpi"><small>Reste du mois</small><b class="${so < 0 ? "neg" : ""}">${eur(so, 0)}</b><small>budget ${eur(psol * pfac, 0)}</small></div>
   </div>
-  ${UI.editPrev ? `<p class="banner" style="display:block">Saisis des montants <b>par mois</b> pour ${y} : la vue Année les multiplie par le nombre de mois. Laisse Abonnements vide pour le calculer depuis tes abonnements actifs. Les totaux se mettent à jour en touchant Terminer. ${ys.includes(String(+y - 1)) ? `<button class="btn" id="bcopy">Reprendre les prévus de ${+y - 1}</button>` : ""}</p>` : ""}
+  ${UI.editPrev ? `<p class="banner" style="display:block">Saisis des montants <b>par mois</b> pour ${y} : la vue Année les multiplie par le nombre de mois. Laisse Abonnements vide pour le calculer depuis tes abonnements actifs. Les totaux se mettent à jour en touchant Terminer. ${ys.includes(String(+y - 1)) ? `<button class="btn" id="bcopy">Reprendre les budgets de ${+y - 1}</button>` : ""}</p>` : ""}
   <div class="bgrid">${secs}</div>
-  <p class="mut" style="font-size:14px">${j == null && nf ? `Prévus multipliés par ${nf} mois renseignés. ` : ""}Touche un groupe pour voir tous ses postes. Pastille verte = mieux que prévu.</p>
+  <p class="mut" style="font-size:14px">${j == null && nf ? `Budgets multipliés par ${nf} mois renseignés. ` : ""}Touche un groupe pour voir toutes ses catégories. Pastille verte = mieux que le budget.</p>
   ${grid}`;
 }
 
@@ -1175,10 +1175,10 @@ function vOps() {
     rows += `<button class="op" data-op="${i}">${av(p)}<span class="l">${esc(o.lib || "(sans libellé)")}</span><span class="n a ${o.amt > 0 ? "pos" : ""}">${sgn(o.amt, 2)}</span><span class="c"><span class="pn">${esc(p)}${p === C.AUTRE ? " · " + esc(o.acc) : ""}</span>${o.forced ? '<span class="tag">manuel</span>' : ""}</span></button>`;
   }
   return `<div class="hd"><h1>Opérations</h1></div>
-  ${nac ? `<p class="banner"><span><b>${nac} opération${nac > 1 ? "s" : ""} à classer.</b> Le classement assisté les regroupe par marchand et te propose un poste.</span><button class="btn p" data-tri="1">Classement assisté</button>${f.p !== C.A_CLASSER ? '<button class="btn" id="showac">Les afficher</button>' : ""}</p>` : ""}
+  ${nac ? `<p class="banner"><span><b>${nac} opération${nac > 1 ? "s" : ""} sans catégorie.</b> Le classement assisté les regroupe par marchand et te propose une catégorie.</span><button class="btn p" data-tri="1">Classement assisté</button>${f.p !== C.A_CLASSER ? '<button class="btn" id="showac">Les afficher</button>' : ""}</p>` : ""}
   <div class="filters">
    <select class="sel" id="fm" aria-label="Période"><option value="">Toutes dates</option>${yrs.map(y => `<option value="${y}"${f.m === y ? " selected" : ""}>Année ${y}</option>`).join("")}${months.map(m => `<option value="${m}"${f.m === m ? " selected" : ""}>${mName(m)}</option>`).join("")}</select>
-   <select class="sel" id="fp" aria-label="Poste"><option value="">Tous postes</option><option value="${C.A_CLASSER}"${f.p === C.A_CLASSER ? " selected" : ""}>À classer (${nac})</option>${posteOpts(f.p)}<option value="${esc(C.AUTRE)}"${f.p === C.AUTRE ? " selected" : ""}>${esc(C.AUTRE)}</option></select>
+   <select class="sel" id="fp" aria-label="Catégorie"><option value="">Toutes catégories</option><option value="${C.A_CLASSER}"${f.p === C.A_CLASSER ? " selected" : ""}>Sans catégorie (${nac})</option>${posteOpts(f.p)}<option value="${esc(C.AUTRE)}"${f.p === C.AUTRE ? " selected" : ""}>${esc(C.AUTRE)}</option></select>
    <input class="in q" id="fq" type="search" placeholder="Rechercher un libellé, un montant…" value="${esc(f.q)}" aria-label="Recherche">
    <label class="chk" style="margin:0;align-items:center"><input type="checkbox" id="fo"${f.other ? " checked" : ""}><span>Inclure les autres comptes</span></label>
   </div>
@@ -1193,21 +1193,21 @@ function opDialog(i) {
   modal(`<h2>${esc(o.lib || "(sans libellé)")}</h2><p class="mut" style="margin:0">${dFull(o.d)} · ${esc(o.acc)}</p>
   <p style="font-size:30px;font-weight:800;margin:10px 0 0" class="n ${o.amt > 0 ? "pos" : ""}" align="left">${sgn(o.amt, 2)}</p>
   ${other ? `<p class="banner">Compte non suivi : cette opération n'entre pas dans le budget (compte suivi : ${esc(S.settings.compte)}).</p>` : `
-  <label for="opp">Poste</label><select class="sel" id="opp" style="width:100%"><option value="">Automatique : ${esc(auto)}</option>${posteOpts(o.forced)}</select>
-  <h3>Créer une règle</h3><p class="mut" style="margin:0">Toutes les opérations dont le texte contient ce mot-clé iront dans le poste choisi. La dernière règle ajoutée est prioritaire.</p>
+  <label for="opp">Catégorie</label><select class="sel" id="opp" style="width:100%"><option value="">Automatique : ${esc(auto)}</option>${posteOpts(o.forced)}</select>
+  <h3>Classer automatiquement</h3><p class="mut" style="margin:0">Toutes les opérations dont le texte contient ce mot-clé iront dans la catégorie choisie. Le dernier mot-clé ajouté est prioritaire.</p>
   <label for="rkw">Mot-clé</label><input class="in" id="rkw" value="${esc(kw)}" autocapitalize="characters">
-  <label for="rpo">Poste</label><select class="sel" id="rpo" style="width:100%">${posteOpts(o.forced || (auto !== C.A_CLASSER ? auto : ""))}</select>
-  <p class="mut" id="rcount"></p><button class="btn" data-m="rule">Ajouter la règle</button>`}
-  <details style="margin-top:16px"><summary class="mut">Texte analysé par les règles</summary><code>${esc(o.txt)}</code></details>
+  <label for="rpo">Catégorie</label><select class="sel" id="rpo" style="width:100%">${posteOpts(o.forced || (auto !== C.A_CLASSER ? auto : ""))}</select>
+  <p class="mut" id="rcount"></p><button class="btn" data-m="rule">Ajouter au classement automatique</button>`}
+  <details style="margin-top:16px"><summary class="mut">Texte lu par le classement automatique</summary><code>${esc(o.txt)}</code></details>
   <div class="foot"><button class="btn d" data-m="del">Supprimer l'opération</button><button class="btn p" data-m="close">Fermer</button></div>`,
     async (a, el) => {
       if (a === "close") closeModal();
-      else if (a === "change" && el.id === "opp") { if (el.value) o.forced = el.value; else delete o.forced; changed(true); toast("Poste mis à jour"); }
+      else if (a === "change" && el.id === "opp") { if (el.value) o.forced = el.value; else delete o.forced; changed(true); toast("Catégorie mise à jour"); }
       else if (a === "input" && el.id === "rkw") ruleCount();
       else if (a === "rule") {
         const k = $("#rkw").value.trim(), p = $("#rpo").value;
         if (!k) return;
-        S.rules.push({ kw: k.toUpperCase(), poste: p }); closeModal(); changed(true); toast("Règle ajoutée");
+        S.rules.push({ kw: k.toUpperCase(), poste: p }); closeModal(); changed(true); toast("Ajouté au classement automatique");
       } else if (a === "del") {
         closeModal();
         if (await ask("Supprimer cette opération ?", `${esc(o.lib)} du ${dFull(o.d)} (${sgn(o.amt, 2)}). Un nouvel import du même CSV la recréera.`, "Supprimer", true)) { S.ops.splice(i, 1); changed(true); toast("Opération supprimée"); }
@@ -1226,11 +1226,11 @@ const relMonth = () => { const ms = C.releveMonths(S); return UI.rel || ms[ms.le
 function pHead(m) {
   const ms = C.releveMonths(S), P = C.patri(S, m), cur = C.patriSerie(S).find(x => x.m === m), prevM = ms.filter(x => x < m).pop();
   const nxt = ms.length ? addM(ms[ms.length - 1], 1) : null, opts = [...new Set([...ms, m, ...(nxt && nxt <= thisMonth() ? [nxt] : [])])].sort().reverse().map(x => `<option value="${x}"${x === m ? " selected" : ""}>${mName(x)}${S.releves[x] ? "" : " (nouveau)"}</option>`).join("");
-  return `<div class="hd"><h1>Patrimoine net : ${eur(P.net, 0)}</h1><div class="ctl"><select class="sel" id="pmonth" aria-label="Relevé">${opts}</select><button class="btn p" data-clstart="">Assistant de clôture</button></div></div>
+  return `<div class="hd"><h1>Ce que je possède : ${eur(P.net, 0)}</h1><div class="ctl"><select class="sel" id="pmonth" aria-label="Relevé">${opts}</select><button class="btn p" data-clstart="">Assistant de clôture</button></div></div>
   <div class="kpis">
    <div class="kpi"><small><span class="dot" style="background:var(--rev)"></span>Liquidités</small><b>${eur(P.liq, 0)}</b><small>${mName(m)}</small></div>
    <div class="kpi"><small><span class="dot" style="background:var(--epa)"></span>Placements</small><b>${eur(P.pla, 0)}</b><small>dettes ${eur(P.det, 0)}</small></div>
-   <div class="kpi"><small>Patrimoine financier</small><b>${eur(P.fin, 0)}</b><small>hors biens</small></div>
+   <div class="kpi"><small>Argent disponible et placé</small><b>${eur(P.fin, 0)}</b><small>hors biens</small></div>
    <div class="kpi"><small>Épargne constatée</small><b class="${cur && cur.epargne < 0 ? "neg" : ""}">${cur && cur.epargne != null ? sgn(cur.epargne) : "–"}</b><small>${prevM ? "depuis " + MOIS[+prevM.slice(5, 7) - 1] : "premier relevé"}</small></div>
   </div>${compoBar(P)}`;
 }
@@ -1259,7 +1259,7 @@ function vPatri() {
     <div class="mut" style="font-size:14px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>${o.date ? `Pour ${MOIS[+o.date.slice(5, 7) - 1]} ${o.date.slice(0, 4)}` : "Sans date"}${mois > 0 && reste ? ` · ${eur(reste / mois, 0)} par mois` : ""}</span><span><button class="btn" style="min-height:34px" data-oedit="${k}">Modifier</button></span></div></div>`;
   }).join("");
   return `<div id="phead">${pHead(m)}</div>
-  <p class="mut" style="font-size:14px;margin:18px 0 0">Évolution par relevé, chiffre au-dessus : patrimoine net</p>
+  <p class="mut" style="font-size:14px;margin:18px 0 0">Évolution par relevé, chiffre au-dessus : ce que je possède</p>
   <div class="fig" style="min-height:230px"><svg data-chart="patri" role="img" aria-label="Évolution du patrimoine par relevé"></svg></div>
   ${ms.length < 2 ? '<p class="mut" style="font-size:14px">Saisis un relevé à chaque fin de mois pour voir l\'évolution et l\'épargne réellement constatée.</p>' : ""}
   <div class="grid2">
@@ -1293,16 +1293,16 @@ function vReglages() {
   const comp = C.up(S.settings.compte), q = UI.rq.trim().toUpperCase();
   const tracked = S.ops.filter(o => C.up(o.acc) === comp).map(o => C.up(o.txt || o.lib));
   const rules = S.rules.map((r, i) => ({ r, i })).filter(x => !q || C.up(x.r.kw).includes(q) || C.up(x.r.poste).includes(q)).reverse();
-  const rrows = rules.map(({ r, i }) => { const n = tracked.reduce((a, t) => a + (t.includes(C.up(r.kw)) ? 1 : 0), 0); return `<tr><td class="mut n">${i + 1}</td><td><b>${esc(r.kw)}</b>${r.auto ? ' <span class="tag">auto</span>' : ""}</td><td>${esc(r.poste)}</td><td class="n">${n}</td><td class="n"><button class="btn" style="min-height:36px;padding:0 10px" data-rdel="${i}" aria-label="Supprimer la règle ${esc(r.kw)}">Suppr.</button></td></tr>`; }).join("");
+  const rrows = rules.map(({ r, i }) => { const n = tracked.reduce((a, t) => a + (t.includes(C.up(r.kw)) ? 1 : 0), 0); return `<tr><td class="mut n">${i + 1}</td><td><b>${esc(r.kw)}</b>${r.auto ? ' <span class="tag">auto</span>' : ""}</td><td>${esc(r.poste)}</td><td class="n">${n}</td><td class="n"><button class="btn" style="min-height:36px;padding:0 10px" data-rdel="${i}" aria-label="Supprimer le mot-clé ${esc(r.kw)}">Suppr.</button></td></tr>`; }).join("");
   const abos = S.abos.map((a, i) => `<tr><td><input class="in" id="a-${i}" data-abo="${i}" data-f="nom" value="${esc(a.nom)}" aria-label="Nom" style="min-width:8em"></td><td><input class="in" data-abo="${i}" data-f="prix" inputmode="decimal" value="${String(a.prix ?? "").replace(".", ",")}" style="width:6em;text-align:right" aria-label="Prix"></td><td><select class="sel" data-abo="${i}" data-f="freq" aria-label="Fréquence">${FREQS.map(f => `<option${f === a.freq ? " selected" : ""}>${f}</option>`).join("")}</select></td><td><input class="in" type="date" data-abo="${i}" data-f="echeance" value="${esc(a.echeance || "")}" aria-label="Échéance" style="width:auto"></td><td style="text-align:center"><input type="checkbox" data-abo="${i}" data-f="actif"${a.actif ? " checked" : ""} aria-label="Actif" style="width:20px;height:20px"></td><td><button class="btn" style="min-height:36px;padding:0 10px" data-adel="${i}">Suppr.</button></td></tr>`).join("");
   return `<div class="hd"><h1>Réglages</h1></div>
   <div class="grid2" style="margin-top:0">
    <div>
-    <div class="blk"><h2>Règles de classement</h2><p class="mut" style="margin:-6px 0 10px;font-size:14px">Une opération va dans le poste de la dernière règle dont le mot-clé apparaît dans son texte. Les plus récentes sont en haut. Celles créées par le classement assisté (auto) passent après les tiennes.</p>
-     <div class="form" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:center"><input class="in" id="nkw" placeholder="Mot-clé (ex. LIDL)" autocapitalize="characters" aria-label="Nouveau mot-clé"><select class="sel" id="npo" aria-label="Poste">${posteOpts("")}</select><button class="btn p" id="radd">Ajouter</button></div>
-     <input class="in" type="search" id="rq" placeholder="Filtrer les ${S.rules.length} règles" value="${esc(UI.rq)}" style="margin-top:10px" aria-label="Filtrer les règles">
-     <div class="scroll" style="max-height:520px;overflow-y:auto;margin-top:6px"><table class="t"><thead><tr><th class="n">#</th><th>Mot-clé</th><th>Poste</th><th class="n">Opér.</th><th></th></tr></thead><tbody>${rrows}</tbody></table></div></div>
-    <div class="blk" id="abos"><h2>Abonnements</h2><p class="mut" style="margin:-6px 0 10px;font-size:14px"><span id="abotot">${eur(C.aboMensuel(S.abos))}</span> par mois en équivalent mensuel. Ce total sert de prévu pour le poste Abonnements.</p>${aboSuggest()}
+    <div class="blk"><h2>Classement automatique</h2><p class="mut" style="margin:-6px 0 10px;font-size:14px">Une opération va dans la catégorie du dernier mot-clé ajouté qui apparaît dans son texte. Les plus récents sont en haut. Ceux ajoutés par le classement assisté (auto) passent après les tiens.</p>
+     <div class="form" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:center"><input class="in" id="nkw" placeholder="Mot-clé (ex. LIDL)" autocapitalize="characters" aria-label="Nouveau mot-clé"><select class="sel" id="npo" aria-label="Catégorie">${posteOpts("")}</select><button class="btn p" id="radd">Ajouter</button></div>
+     <input class="in" type="search" id="rq" placeholder="Filtrer les ${S.rules.length} mots-clés" value="${esc(UI.rq)}" style="margin-top:10px" aria-label="Filtrer les mots-clés">
+     <div class="scroll" style="max-height:520px;overflow-y:auto;margin-top:6px"><table class="t"><thead><tr><th class="n">#</th><th>Mot-clé</th><th>Catégorie</th><th class="n">Opér.</th><th></th></tr></thead><tbody>${rrows}</tbody></table></div></div>
+    <div class="blk" id="abos"><h2>Abonnements</h2><p class="mut" style="margin:-6px 0 10px;font-size:14px"><span id="abotot">${eur(C.aboMensuel(S.abos))}</span> par mois en équivalent mensuel. Ce total sert de budget pour la catégorie Abonnements.</p>${aboSuggest()}
      <div class="scroll"><table class="t"><thead><tr><th>Nom</th><th class="n">Prix</th><th>Fréquence</th><th>Échéance</th><th>Actif</th><th></th></tr></thead><tbody>${abos}</tbody></table></div>
      <div class="row"><button class="btn" id="aadd">Ajouter un abonnement</button></div></div>
    </div>
@@ -1310,9 +1310,9 @@ function vReglages() {
     <div class="blk"><h2>Compte et seuil</h2>
      <div class="fld" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><label for="scomp">Compte suivi par le budget</label><select class="sel" id="scomp" style="width:100%">${accs.map(a => `<option${a === S.settings.compte ? " selected" : ""}>${esc(a)}</option>`).join("")}</select></div>
      <div class="fld"><label for="sseuil">Mouvement d'épargne au-delà duquel c'est « hors budget »</label><input class="in" id="sseuil" inputmode="decimal" value="${S.settings.seuil}"></div></div>
-    <div class="blk"><h2>Postes</h2><p class="mut" style="margin:-6px 0 10px;font-size:14px">Les postes sans opération depuis un an et sans prévu sont masqués des listes et du Budget. Ils réapparaissent dès qu'ils servent.</p>
-     <p style="margin:0 0 8px">${unused().size ? "Masqués : " + [...unused()].map(esc).join(", ") + "." : "Aucun poste masqué."}</p>
-     <label class="chk" style="margin:0"><input type="checkbox" id="sallp"${S.settings.allPostes ? " checked" : ""}><span>Afficher tous les postes</span></label></div>
+    <div class="blk"><h2>Catégories</h2><p class="mut" style="margin:-6px 0 10px;font-size:14px">Les catégories sans opération depuis un an et sans budget sont masquées des listes et du Budget. Elles réapparaissent dès qu'elles servent.</p>
+     <p style="margin:0 0 8px">${unused().size ? "Masquées : " + [...unused()].map(esc).join(", ") + "." : "Aucune catégorie masquée."}</p>
+     <label class="chk" style="margin:0"><input type="checkbox" id="sallp"${S.settings.allPostes ? " checked" : ""}><span>Afficher toutes les catégories</span></label></div>
     <div class="blk"><h2>Sécurité</h2>
      <p style="margin:0 0 10px">Données chiffrées dans ce navigateur (AES-256-GCM, clé dérivée par PBKDF2). Supabase ne reçoit que du texte chiffré, accessible seulement avec ton compte.${REMEMBER ? " La clé est mémorisée sur cet appareil." : " Verrouillage automatique après 15 minutes sans activité."}</p>
      <div class="row"><button class="btn" id="block">Verrouiller</button>${REMEMBER ? '<button class="btn" id="bforget">Oublier la clé sur cet appareil</button>' : '<button class="btn" id="bremember">Mémoriser sur cet appareil</button>'}<button class="btn" id="bnewkey">Changer de clé</button><button class="btn" id="blogout">Se déconnecter</button></div>
@@ -1322,7 +1322,7 @@ function vReglages() {
      <p class="mut" style="font-size:14px">Le fichier « pour l'Excel » a le format N26 : la macro ImporterCSV de ton classeur le lit et ignore les opérations déjà présentes.</p>
      <div class="row"><button class="btn" id="bhist">Versions précédentes</button><label class="btn filebtn">Importer un ancien relevé (.csv)<input type="file" id="csvold" accept=".csv,text/csv,text/plain"></label><label class="btn filebtn">Restaurer une sauvegarde<input type="file" id="bimp" accept=".json,application/json"></label></div>
      <div class="row"><button class="btn" id="bupd">Vérifier les mises à jour</button><span class="mut" style="font-size:14px">Version ${esc(BUILD)}</span></div>
-     <p class="mut" style="font-size:14px">${S.ops.length.toLocaleString("fr-FR")} opérations · ${S.rules.length} règles · ${C.releveMonths(S).length} relevé(s)${lastSaved ? " · enregistré le " + new Date(lastSaved).toLocaleString("fr-FR") : ""}</p></div>
+     <p class="mut" style="font-size:14px">${S.ops.length.toLocaleString("fr-FR")} opérations · ${S.rules.length} mots-clés · ${C.releveMonths(S).length} relevé(s)${lastSaved ? " · enregistré le " + new Date(lastSaved).toLocaleString("fr-FR") : ""}</p></div>
    </div>
   </div>`;
 }
@@ -1404,7 +1404,7 @@ function prevDialog() {
   const st = { y: base, n: 6, mode: "moy" };
   const draw = () => {
     const R = C.suggestPrevus(S, CLS, todayISO(), st.n, st.mode), y = st.y;
-    if (!R.months.length) return modal(`<h2>Ajuster les prévus</h2><p>Il faut au moins un mois complet d'opérations importées.</p><div class="foot"><button class="btn p" data-m="close">Fermer</button></div>`, () => closeModal());
+    if (!R.months.length) return modal(`<h2>Ajuster les budgets</h2><p>Il faut au moins un mois complet d'opérations importées.</p><div class="foot"><button class="btn p" data-m="close">Fermer</button></div>`, () => closeModal());
     const per = R.months.length > 1 ? `de ${MOIS[+R.months[0].slice(5, 7) - 1]} ${R.months[0].slice(0, 4)} à ${MOIS[+R.months[R.months.length - 1].slice(5, 7) - 1]} ${R.months[R.months.length - 1].slice(0, 4)}` : mName(R.months[0]).toLowerCase();
     let rows = "";
     for (const t of ["var", "fix", "rev", "epa"]) {
@@ -1414,15 +1414,15 @@ function prevDialog() {
         if (r.nom === C.ABO_POSTE) return `<div class="sg">${av(r.nom, "sm")}<span class="pn">${esc(r.nom)}</span><span class="vals mut">auto : ${eur(C.aboMensuel(S.abos), 0)}, calculé depuis tes abonnements</span></div>`;
         const diff = Math.abs(r.sugg - cur), on = t === "var" && diff >= Math.max(10, 0.1 * cur);
         const hist = r.vals.map((v, k) => `${MC[+R.months[k].slice(5, 7) - 1]} ${Math.round(v).toLocaleString("fr-FR")} €`).join(" · ");
-        return `<div class="sg"><input type="checkbox" id="sgc-${i}" data-sg="${i}"${on ? " checked" : ""} aria-label="Appliquer pour ${esc(r.nom)}"><label for="sgc-${i}" class="pn">${esc(r.nom)}</label><span class="vals"><span class="mut">${eur(cur, 0)} →</span><input class="in" inputmode="decimal" id="sgv-${i}" value="${r.sugg}" aria-label="Nouveau prévu ${esc(r.nom)}"> €</span><span class="hist mut">${hist}</span></div>`;
+        return `<div class="sg"><input type="checkbox" id="sgc-${i}" data-sg="${i}"${on ? " checked" : ""} aria-label="Appliquer pour ${esc(r.nom)}"><label for="sgc-${i}" class="pn">${esc(r.nom)}</label><span class="vals"><span class="mut">${eur(cur, 0)} →</span><input class="in" inputmode="decimal" id="sgv-${i}" value="${r.sugg}" aria-label="Nouveau budget ${esc(r.nom)}"> €</span><span class="hist mut">${hist}</span></div>`;
       }).join("");
     }
-    modal(`<h2>Ajuster les prévus</h2>
+    modal(`<h2>Ajuster les budgets</h2>
     <p class="mut" style="margin:0">Calcul sur tes ${R.months.length} derniers mois complets, ${per}. Le mois en cours n'est pas compté.</p>
     <div class="chips" style="margin-top:12px">${[3, 6, 12].map(n => `<button data-m="n:${n}" aria-pressed="${st.n === n}">${n} mois</button>`).join("")}<button data-m="mode:moy" aria-pressed="${st.mode === "moy"}">Moyenne</button><button data-m="mode:med" aria-pressed="${st.mode === "med"}">Médiane</button></div>
     <p class="mut" style="font-size:13px;margin:8px 0 0">${st.mode === "moy" ? "La moyenne lisse aussi les gros mois (vacances, cadeaux) : c'est ce qu'il faut mettre de côté chaque mois." : "La médiane ignore les mois exceptionnels : elle reflète un mois ordinaire."}</p>
-    <label for="sgy" style="margin-top:12px">Appliquer aux prévus de</label><select class="sel" id="sgy">${[...new Set([...ys, String(+thisMonth().slice(0, 4) + 1)])].sort().map(x => `<option${x === y ? " selected" : ""}>${x}</option>`).join("")}</select>
-    <p class="mut" style="font-size:13px;margin:8px 0 0">Les dépenses variables qui s'écartent du prévu sont cochées. Coche les autres si tu veux ; tu peux aussi corriger chaque montant.</p>
+    <label for="sgy" style="margin-top:12px">Appliquer aux budgets de</label><select class="sel" id="sgy">${[...new Set([...ys, String(+thisMonth().slice(0, 4) + 1)])].sort().map(x => `<option${x === y ? " selected" : ""}>${x}</option>`).join("")}</select>
+    <p class="mut" style="font-size:13px;margin:8px 0 0">Les dépenses variables qui s'écartent du budget sont cochées. Coche les autres si tu veux ; tu peux aussi corriger chaque montant.</p>
     <div class="sglist">${rows}</div>
     <div class="foot"><button class="btn" data-m="close">Annuler</button><button class="btn p" data-m="apply">Appliquer à ${esc(y)}</button></div>`, (a, el) => {
       if (a === "close") return closeModal();
@@ -1434,8 +1434,8 @@ function prevDialog() {
         let n = 0; S.prevu[y] = S.prevu[y] || {};
         document.querySelectorAll("[data-sg]").forEach(c => { if (!c.checked) return; const r = R.rows[+c.dataset.sg], v = num(document.getElementById("sgv-" + c.dataset.sg).value); if (v == null) return; S.prevu[y][r.nom] = v; n++; });
         closeModal();
-        if (!n) return toast("Aucun prévu modifié");
-        UI.year = y; changed(); toast(`${n} prévu${n > 1 ? "s" : ""} ${y} ajusté${n > 1 ? "s" : ""}`);
+        if (!n) return toast("Aucun budget modifié");
+        UI.year = y; changed(); toast(`${n} budget${n > 1 ? "s" : ""} ${y} ajusté${n > 1 ? "s" : ""}`);
       }
     });
   };
@@ -1460,7 +1460,7 @@ async function onCSV(file) {
   if (r.order === "mdy") warn.push("Dates lues au format américain (mois/jour/année).");
   modal(`<h2>Import du relevé</h2><p class="mut" style="margin:0">${esc(file.name)} · format ${esc(r.format)}</p>
   <div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:14px"><div class="kpi"><small>Nouvelles opérations</small><b>${fr.length.toLocaleString("fr-FR")}</b></div><div class="kpi"><small>Doublons ignorés</small><b>${d.dup.toLocaleString("fr-FR")}</b></div></div>
-  ${fr.length ? `<p>Du ${dFull(ds[0])} au ${dFull(ds[ds.length - 1])}. ${nac ? `<b>${nac}</b> ne sont pas reconnues par tes règles : celles dont le marchand est sûr seront classées toutes seules.` : tracked ? "Toutes celles du compte suivi sont reconnues par tes règles." : ""}</p>
+  ${fr.length ? `<p>Du ${dFull(ds[0])} au ${dFull(ds[ds.length - 1])}. ${nac ? `<b>${nac}</b> ne sont pas reconnues par ton classement automatique : celles dont le marchand est sûr seront classées toutes seules.` : tracked ? "Toutes celles du compte suivi sont reconnues par ton classement automatique." : ""}</p>
   <p class="mut" style="font-size:14px;margin:0">Comptes : ${Object.entries(accs).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([a, n]) => `${esc(a)} (${n.toLocaleString("fr-FR")})`).join(", ")}${Object.keys(accs).length > 4 ? "…" : ""}</p>
   <h3>Aperçu</h3>${sample}` : "<p>Tout ce fichier est déjà importé.</p>"}
   ${warn.map(w => `<p class="banner" style="display:block;margin:10px 0 0">${w}</p>`).join("")}
@@ -1501,7 +1501,7 @@ function autoSure(imp) {
 function lastImport() { const l = (S.imports || []).slice(-1)[0]; return l && S.ops.some(o => o.imp === l.id) ? l : null; }
 async function undoImport() {
   const l = lastImport(); if (!l) return toast("Aucun import à annuler");
-  if (!(await ask("Annuler le dernier import ?", `${l.n.toLocaleString("fr-FR")} opérations importées le ${dFull(l.at)} depuis « ${esc(l.file)} » seront retirées. Les postes forcés sur ces opérations${S.rules.some(r => r.imp === l.id) ? " et les règles créées automatiquement à cet import" : ""} seront aussi retirés.`, "Retirer ces opérations", true))) return;
+  if (!(await ask("Annuler le dernier import ?", `${l.n.toLocaleString("fr-FR")} opérations importées le ${dFull(l.at)} depuis « ${esc(l.file)} » seront retirées. Les catégories choisies à la main sur ces opérations${S.rules.some(r => r.imp === l.id) ? " et les mots-clés ajoutés automatiquement à cet import" : ""} seront aussi retirés.`, "Retirer ces opérations", true))) return;
   const before = S.ops.length; S.ops = S.ops.filter(o => o.imp !== l.id); S.imports = S.imports.filter(x => x.id !== l.id); S.rules = S.rules.filter(r => r.imp !== l.id);
   UI.ops = { m: "", p: "", q: "", other: false, n: 80 }; UI.month = null;
   changed(true); saveNow().catch(() => { }); toast(`${before - S.ops.length} opérations retirées`);
@@ -1559,18 +1559,18 @@ function undoAuto(imp) {
   S.rules = S.rules.filter(r => r.imp !== imp);
   S.ops.forEach(o => { if (o.fa === imp) { delete o.forced; delete o.fa; } });
   if (li) delete li.auto;
-  changed(true); toast(`Classement automatique annulé${n ? ` : ${n} opération${n > 1 ? "s" : ""} à classer de nouveau` : ""}`);
+  changed(true); toast(`Classement automatique annulé${n ? ` : ${n} opération${n > 1 ? "s" : ""} de nouveau sans catégorie` : ""}`);
 }
 function triPeriod(g) {
   const a = MC[+g.from.slice(5, 7) - 1] + " " + g.from.slice(0, 4), b = MC[+g.to.slice(5, 7) - 1] + " " + g.to.slice(0, 4);
   return a === b ? a : a + " → " + b;
 }
 function triWhy(g) {
-  if (!g.p) return "Inconnu : choisis le poste";
+  if (!g.p) return "Inconnu : choisis la catégorie";
   if (g.src === "claude") return "Proposé par Claude";
   if (g.src === "appris") return "Sûr : tu as déjà classé ce marchand ici";
   if (g.src === "connu") return g.c >= 0.84 ? "Sûr : commerce connu" : "Probable : commerce connu, mais c'est une entrée d'argent";
-  return "Probable : ressemble à tes opérations de ce poste";
+  return "Probable : ressemble à tes opérations de cette catégorie";
 }
 function triDialog(head, imp) {
   if (head != null) TRI.head = head;
@@ -1585,7 +1585,7 @@ function triDialog(head, imp) {
     const ncl = G.filter(g => g.src === "claude").length;
     if (!G.length) {
       const sk = TRI.skip.size;
-      return modal(`<h2>Tout est classé</h2><div class="todo">${ICON.ok}<div>${sk ? `Il reste ${nAC().toLocaleString("fr-FR")} opération(s) mise(s) de côté avec « Plus tard ».` : "Toutes les opérations du compte suivi ont un poste."}</div></div>
+      return modal(`<h2>Tout est classé</h2><div class="todo">${ICON.ok}<div>${sk ? `Il reste ${nAC().toLocaleString("fr-FR")} opération(s) mise(s) de côté avec « Plus tard ».` : "Toutes les opérations du compte suivi ont une catégorie."}</div></div>
       <div class="foot">${sk ? '<button class="btn" data-m="unskip">Les revoir</button>' : ""}<button class="btn p" data-m="close">Fermer</button></div>`, a => { if (a === "unskip") { TRI.skip.clear(); return draw(); } closeModal(); });
     }
     if (TRI.f !== "all" && !cnt[TRI.f] && TRI.f !== "claude") TRI.f = "all";
@@ -1594,12 +1594,12 @@ function triDialog(head, imp) {
     const card = (g, i) => {
       const p = TRI.pick[g.key] ?? g.p ?? "", lvl = triLvl(g), kind = KIND_FR[g.kind] || (g.kind ? g.kind.toLowerCase() : "");
       return `<div class="tri"><div class="trh">${av(p || C.A_CLASSER)}<span class="pn"><b>${esc(g.lib || "(sans libellé)")}</b><span class="mut sub">${g.idx.length} opération${g.idx.length > 1 ? "s" : ""} · ${triPeriod(g)}${kind ? " · " + esc(kind) : ""}</span></span><b class="n ${g.tot > 0 ? "pos" : ""}">${sgn(g.tot, 2)}</b></div>
-      <div class="trs"><select class="sel" id="trp-${i}" aria-label="Poste pour ${esc(g.lib)}">${p ? "" : '<option value="">Choisir un poste…</option>'}${posteOpts(p)}</select><button class="btn p" data-m="ok:${i}">Valider</button></div>
+      <div class="trs"><select class="sel" id="trp-${i}" aria-label="Catégorie pour ${esc(g.lib)}">${p ? "" : '<option value="">Choisir une catégorie…</option>'}${posteOpts(p)}</select><button class="btn p" data-m="ok:${i}">Valider</button></div>
       <div class="trf"><p class="trw ${TRI.pick[g.key] && TRI.pick[g.key] !== g.p ? "man" : g.src === "claude" ? "cl" : lvl}"><i></i>${TRI.pick[g.key] && TRI.pick[g.key] !== g.p ? "Choisi par toi" : triWhy(g)}</p><button class="trskip" data-m="skip:${i}">Plus tard</button></div></div>`;
     };
     modal(`<h2>Classement assisté</h2>
     ${TRI.head ? `<p style="margin:0 0 6px"><b>${esc(TRI.head)}</b>${TRI.imp && ((S.imports || []).find(x => x.id === TRI.imp) || {}).auto ? ` <button class="trskip" data-m="undoauto">Annuler le classement automatique</button>` : ""}</p>` : ""}
-    <p class="mut" style="margin:0">${nops.toLocaleString("fr-FR")} opération${nops > 1 ? "s" : ""} à classer, regroupée${nops > 1 ? "s" : ""} en ${G.length} marchand${G.length > 1 ? "s" : ""}. Les postes sont devinés d'après tes classements et une liste de commerces connus, sans rien envoyer. Chaque validation crée une règle pour les prochains imports.</p>
+    <p class="mut" style="margin:0">${nops.toLocaleString("fr-FR")} opération${nops > 1 ? "s" : ""} sans catégorie, regroupée${nops > 1 ? "s" : ""} en ${G.length} marchand${G.length > 1 ? "s" : ""}. Les catégories sont devinées d'après tes classements et une liste de commerces connus, sans rien envoyer. Chaque validation enrichit le classement automatique pour les prochains imports.</p>
     ${cnt.sur ? `<button class="btn p" data-m="allsur" style="width:100%;margin-top:14px">Valider les ${cnt.sur} suggestion${cnt.sur > 1 ? "s" : ""} sûre${cnt.sur > 1 ? "s" : ""}</button>` : ""}
     ${ncl ? `<button class="btn" data-m="allcl" style="width:100%;margin-top:10px">Valider les ${ncl} proposition${ncl > 1 ? "s" : ""} de Claude</button>` : ""}
     <div class="chips" style="margin-top:14px">${chip("all", "Tous", G.length)}${cnt.sur ? chip("sur", "Sûrs", cnt.sur) : ""}${cnt.prob ? chip("prob", "Probables", cnt.prob) : ""}${cnt.inc ? chip("inc", "Inconnus", cnt.inc) : ""}${ncl ? chip("claude", "Claude", ncl) : ""}</div>
@@ -1616,7 +1616,7 @@ function triDialog(head, imp) {
       if (a.startsWith("ok:")) {
         const i = +a.slice(3), g = cur[i], p = document.getElementById("trp-" + i)?.value;
         if (!g) return;
-        if (!p) { toast("Choisis d'abord un poste"); return document.getElementById("trp-" + i)?.focus(); }
+        if (!p) { toast("Choisis d'abord une catégorie"); return document.getElementById("trp-" + i)?.focus(); }
         const n = triApply([[g, p]]); toast(`${n} opération${n > 1 ? "s" : ""} → ${p}`); return draw(true);
       }
       if (a === "allsur" || a === "allcl") {
@@ -1632,7 +1632,7 @@ function triDialog(head, imp) {
     TRI.ask = G.map(g => g.key);
     const postes = S.postes.filter(p => !hidden().has(p.nom)).map(p => `- ${p.nom} (${TYPES[p.type].toLowerCase()})`).concat([`- ${S.hb}`]).join("\n");
     const lines = G.map((g, k) => { const kind = KIND_FR[g.kind] || "opération"; return `${k + 1}. ${g.lib} — ${g.idx.length} × ${kind}, ${eur(g.tot / g.idx.length, 2)} en moyenne`; }).join("\n");
-    const prompt = `Je classe les opérations de mon compte bancaire (France) dans mes postes de budget. Pour chaque marchand ci-dessous, donne le poste le plus probable parmi ma liste.\n\nRéponds uniquement par une ligne par marchand, au format « numéro = poste », en recopiant exactement le nom du poste. Mets « ? » si tu ne sais vraiment pas.\n\nMes postes :\n${postes}\n\nMarchands (montant négatif = dépense) :\n${lines}`;
+    const prompt = `Je classe les opérations de mon compte bancaire (France) dans mes catégories de budget. Pour chaque marchand ci-dessous, donne la catégorie la plus probable parmi ma liste.\n\nRéponds uniquement par une ligne par marchand, au format « numéro = catégorie », en recopiant exactement le nom de la catégorie. Mets « ? » si tu ne sais vraiment pas.\n\nMes catégories :\n${postes}\n\nMarchands (montant négatif = dépense) :\n${lines}`;
     modal(`<h2>Demander à Claude</h2>
     <p class="mut" style="margin:0">${G.length} marchand${G.length > 1 ? "s" : ""} non sûr${G.length > 1 ? "s" : ""}${triGroups().filter(g => triLvl(g) !== "sur").length > 150 ? " (les 150 plus fréquents)" : ""}.</p>
     <h3>1. Copie la demande</h3>
@@ -1649,10 +1649,10 @@ function triDialog(head, imp) {
         return;
       }
       if (a === "share") { try { await navigator.share({ text: prompt }); } catch (e) { } return; }
-      if (a === "input" && el.id === "cla") { const r = triParse(el.value); $("#clr").textContent = el.value.trim() ? `${r.ok} poste${r.ok > 1 ? "s" : ""} reconnu${r.ok > 1 ? "s" : ""}${r.bad ? `, ${r.bad} ligne${r.bad > 1 ? "s" : ""} non reconnue${r.bad > 1 ? "s" : ""}` : ""}.` : ""; return; }
+      if (a === "input" && el.id === "cla") { const r = triParse(el.value); $("#clr").textContent = el.value.trim() ? `${r.ok} catégorie${r.ok > 1 ? "s" : ""} reconnue${r.ok > 1 ? "s" : ""}${r.bad ? `, ${r.bad} ligne${r.bad > 1 ? "s" : ""} non reconnue${r.bad > 1 ? "s" : ""}` : ""}.` : ""; return; }
       if (a === "read") {
         const r = triParse($("#cla").value);
-        if (!r.ok) { $("#clr").textContent = "Aucune ligne « numéro = poste » reconnue. Colle la réponse complète de Claude."; return; }
+        if (!r.ok) { $("#clr").textContent = "Aucune ligne « numéro = catégorie » reconnue. Colle la réponse complète de Claude."; return; }
         Object.assign(TRI.claude, r.map);
         TRI.mode = "list"; TRI.f = "claude"; TRI.n = 25; draw();
         toast(`${r.ok} proposition${r.ok > 1 ? "s" : ""} de Claude : vérifie puis valide`);
@@ -1680,7 +1680,7 @@ function triParse(txt) {
 
 /* ---------- assistant de clôture du mois ---------- */
 const PEA_ID = "i5";
-const STEPS = [["releve", "Relevé bancaire"], ["classer", "Opérations à classer"], ["soldes", "Soldes des comptes"], ["pea", "PEA"], ["autres", "Autres lignes"], ["recap", "Récapitulatif"]];
+const STEPS = [["releve", "Relevé bancaire"], ["classer", "Opérations sans catégorie"], ["soldes", "Soldes des comptes"], ["pea", "PEA"], ["autres", "Autres lignes"], ["recap", "Récapitulatif"]];
 const fmtIn = v => v == null ? "" : String(C.r2(v)).replace(".", ",");
 const prevRel = m => { const ms = C.releveMonths(S).filter(x => x < m); return ms.length ? ms[ms.length - 1] : null; };
 const relVal = (m, id) => { const v = (S.releves[m] || {})[id]; return v == null || v === "" ? null : Number(v); };
@@ -1721,20 +1721,20 @@ function vCloture() {
     const list = S.ops.map((o, i) => i).filter(i => CLS[i] === C.A_CLASSER && S.ops[i].d.startsWith(m) && !cl.skip.includes(i));
     if (!list.length) {
       const sk = cl.skip.filter(i => CLS[i] === C.A_CLASSER).length;
-      body = `<h2>Tout est classé</h2><div class="todo">${ICON.ok}<div>Les opérations de ${mn} ont toutes un poste.${sk ? ` ${sk} passée${sk > 1 ? "s" : ""} reste${sk > 1 ? "nt" : ""} à classer plus tard.` : ""}</div></div>${clFoot()}`;
+      body = `<h2>Tout est classé</h2><div class="todo">${ICON.ok}<div>Les opérations de ${mn} ont toutes une catégorie.${sk ? ` ${sk} passée${sk > 1 ? "s" : ""} reste${sk > 1 ? "nt" : ""} à classer plus tard.` : ""}</div></div>${clFoot()}`;
     } else {
       const i = list[0], o = S.ops[i], freq = {};
       S.ops.forEach((x, k) => { const p = CLS[k]; if (p && p !== C.A_CLASSER && p !== C.AUTRE && (x.amt > 0) === (o.amt > 0)) freq[p] = (freq[p] || 0) + 1; });
       const sg = C.suggest(C.learn(S, CLS), o);
       const top = [...new Set([...(sg ? [sg.p] : []), ...Object.entries(freq).sort((a, b) => b[1] - a[1]).map(x => x[0])])].slice(0, 8);
-      body = `<h2>${list.length} opération${list.length > 1 ? "s" : ""} à classer</h2>
+      body = `<h2>${list.length} opération${list.length > 1 ? "s" : ""} sans catégorie</h2>
       <div class="card"><div class="mut">${dFull(o.d)}</div><div style="font-size:20px;font-weight:700;margin-top:2px;overflow-wrap:anywhere">${esc(o.lib || "(sans libellé)")}</div><div class="big ${o.amt > 0 ? "pos" : ""}" style="text-align:left;min-height:0;margin-top:4px">${sgn(o.amt, 2)}</div>
       <details><summary class="mut" style="font-size:14px">Texte complet</summary><code>${esc(o.txt)}</code></details></div>
-      <p style="margin:18px 0 0;font-weight:700">Dans quel poste ?</p>
+      <p style="margin:18px 0 0;font-weight:700">Dans quelle catégorie ?</p>
       <div class="pchips">${top.map(p => `<button data-clpick="${esc(p)}" data-cli="${i}"${sg && p === sg.p ? ' class="sugg"' : ""}>${av(p, "sm")}<span>${esc(p)}${sg && p === sg.p ? `<small>${sg.src === "appris" ? "Comme d'habitude" : sg.src === "connu" ? "Commerce connu" : "Suggestion"}</small>` : ""}</span></button>`).join("")}</div>
-      <select class="sel" id="clother" data-cli="${i}" style="width:100%;margin-top:10px" aria-label="Autre poste"><option value="">Autre poste…</option>${posteOpts("")}</select>
-      <label class="chk"><input type="checkbox" id="clrule" checked><span>Créer une règle pour classer automatiquement les prochaines</span></label>
-      <label for="clkw" class="mut" style="display:block;font-size:14px;margin:8px 0 4px">Mot-clé de la règle</label><input class="in" id="clkw" value="${esc(o.lib.toUpperCase().trim())}" autocapitalize="characters">
+      <select class="sel" id="clother" data-cli="${i}" style="width:100%;margin-top:10px" aria-label="Autre catégorie"><option value="">Autre catégorie…</option>${posteOpts("")}</select>
+      <label class="chk"><input type="checkbox" id="clrule" checked><span>Classer automatiquement les prochaines</span></label>
+      <label for="clkw" class="mut" style="display:block;font-size:14px;margin:8px 0 4px">Mot-clé</label><input class="in" id="clkw" value="${esc(o.lib.toUpperCase().trim())}" autocapitalize="characters">
       ${clFoot('<button class="btn p" data-clnav="1">Suivant</button>', `<button class="btn" data-clskip="${i}">Passer</button>`)}`;
     }
   } else if (st === "soldes") {
@@ -1775,10 +1775,10 @@ function vCloture() {
     const nac = S.ops.reduce((n, o, i) => n + (CLS[i] === C.A_CLASSER && o.d.startsWith(m) ? 1 : 0), 0);
     const row = (l, v, cls) => `<div class="rec"><span>${l}</span><b class="n ${cls || ""}">${v}</b></div>`;
     body = `<h2>Ton mois de ${mn}</h2>
-    <div class="card"><h3 style="margin:0 0 4px">Budget</h3>${has ? row("Revenus", eur(B.tot.rev[j])) + row("Dépenses", eur(B.dep[j])) + row(`Épargne${B.tot.rev[j] ? " (" + pct(B.tot.epa[j] / B.tot.rev[j]) + ")" : ""}`, eur(B.tot.epa[j])) + row("Solde non affecté", eur(B.solde[j]), B.solde[j] < 0 ? "neg" : "") : '<p class="mut">Aucune opération importée pour ce mois.</p>'}
-    <h3 style="margin:18px 0 4px">Patrimoine</h3>${row("Patrimoine net", eur(P.net, 0) + (PP ? ` <span class="${P.net - PP.net < 0 ? "neg" : "pos"}" style="font-weight:600">${sgn(P.net - PP.net)}</span>` : ""))}${row("Patrimoine financier", eur(P.fin, 0))}${row("Épargne constatée", cur && cur.epargne != null ? sgn(cur.epargne) : "–", cur && cur.epargne < 0 ? "neg" : "")}
+    <div class="card"><h3 style="margin:0 0 4px">Budget</h3>${has ? row("Revenus", eur(B.tot.rev[j])) + row("Dépenses", eur(B.dep[j])) + row(`Épargne${B.tot.rev[j] ? " (" + pct(B.tot.epa[j] / B.tot.rev[j]) + ")" : ""}`, eur(B.tot.epa[j])) + row("Reste du mois", eur(B.solde[j]), B.solde[j] < 0 ? "neg" : "") : '<p class="mut">Aucune opération importée pour ce mois.</p>'}
+    <h3 style="margin:18px 0 4px">Patrimoine</h3>${row("Ce que je possède", eur(P.net, 0) + (PP ? ` <span class="${P.net - PP.net < 0 ? "neg" : "pos"}" style="font-weight:600">${sgn(P.net - PP.net)}</span>` : ""))}${row("Argent disponible et placé", eur(P.fin, 0))}${row("Épargne constatée", cur && cur.epargne != null ? sgn(cur.epargne) : "–", cur && cur.epargne < 0 ? "neg" : "")}
     ${pea.valo != null ? `<h3 style="margin:18px 0 4px">PEA</h3>${row("Valeur", eur(pea.valo))}${row("Versé au total", eur(pea.vers))}${row("Plus-value", pea.pv == null ? "–" : sgn(pea.pv, 2) + " · " + pct(pea.perf), pea.pv < 0 ? "neg" : "pos")}` : ""}</div>
-    ${nac ? `<div class="todo">${ICON.warn}<div>${nac} opération${nac > 1 ? "s" : ""} encore à classer en ${mn}. <button class="btn" data-clgo="classer" style="min-height:36px">Les classer</button></div></div>` : ""}
+    ${nac ? `<div class="todo">${ICON.warn}<div>${nac} opération${nac > 1 ? "s" : ""} encore sans catégorie en ${mn}. <button class="btn" data-clgo="classer" style="min-height:36px">Les classer</button></div></div>` : ""}
     ${clFoot(`<button class="btn p" data-cldone="1">Clôturer ${mn}</button>`)}`;
   }
   return `<div class="wz"><div class="hd" style="margin-bottom:0"><h1 style="font-size:clamp(26px,5vw,36px)">Clôture de ${esc(mName(m).toLowerCase())}</h1><div class="ctl"><select class="sel" id="clm" aria-label="Mois à clôturer">${opts}</select><button class="btn" data-clquit="1">Quitter</button></div></div>
@@ -1801,7 +1801,7 @@ function clPick(i, poste) {
   const o = S.ops[i], rule = $("#clrule")?.checked, kw = ($("#clkw")?.value || "").trim().toUpperCase();
   if (rule && kw) { S.rules.push({ kw, poste }); if (!C.up(o.txt || o.lib).includes(kw)) o.forced = poste; }
   else o.forced = poste;
-  changed(true); toast(rule && kw ? `Règle ajoutée : ${kw}` : "Opération classée");
+  changed(true); toast(rule && kw ? `Ajouté au classement automatique : ${kw}` : "Opération classée");
 }
 function clKey(k) {
   const el = document.getElementById(UI.kpT || "kv"); if (!el) return;
@@ -1871,7 +1871,7 @@ $("#app").addEventListener("click", async e => {
   if (d.bm != null) { UI.bm = d.bm === "" ? null : +d.bm; return render(); }
   if (d.op != null) return opDialog(+d.op);
   if (d.oedit != null) return objDialog(+d.oedit);
-  if (d.rdel != null) { const r = S.rules[+d.rdel]; if (await ask("Supprimer la règle ?", `« ${esc(r.kw)} » → ${esc(r.poste)}`, "Supprimer", true)) { S.rules.splice(+d.rdel, 1); changed(true); } return; }
+  if (d.rdel != null) { const r = S.rules[+d.rdel]; if (await ask("Supprimer ce mot-clé ?", `« ${esc(r.kw)} » → ${esc(r.poste)}`, "Supprimer", true)) { S.rules.splice(+d.rdel, 1); changed(true); } return; }
   if (d.adel != null) { S.abos.splice(+d.adel, 1); return changed(); }
   if (d.abadd) { const f = det().fresh.find(x => x.key === d.abadd); if (!f) return; S.abos.push({ nom: f.nom, cat: "", prix: f.prix, freq: f.freq, echeance: f.echeance, actif: true }); toast(`${f.nom} ajouté aux abonnements`); return changed(); }
   if (d.abign) { S.aboIgnored = S.aboIgnored || []; if (!S.aboIgnored.includes(d.abign)) S.aboIgnored.push(d.abign); toast("Suggestion ignorée"); return changed(); }
@@ -1910,14 +1910,14 @@ $("#app").addEventListener("click", async e => {
     case "bundo": return undoImport();
     case "bupd": return checkUpdate(true);
     case "errcopy": try { await navigator.clipboard.writeText(LASTERR || ""); toast("Détail copié : colle-le dans ta conversation avec Claude"); } catch (er) { toast("Copie refusée"); } return;
-    case "bcopy": { const y = UI.year || thisMonth().slice(0, 4); S.prevu[y] = JSON.parse(JSON.stringify(S.prevu[String(+y - 1)] || {})); toast("Prévus repris"); return changed(); }
+    case "bcopy": { const y = UI.year || thisMonth().slice(0, 4); S.prevu[y] = JSON.parse(JSON.stringify(S.prevu[String(+y - 1)] || {})); toast("Budgets repris"); return changed(); }
     case "showac": UI.ops = { m: "", p: C.A_CLASSER, q: "", other: false, n: 80 }; return render();
     case "freset": UI.ops = { m: "", p: "", q: "", other: UI.ops.other, n: 80 }; return render();
     case "more": UI.ops.n += 80; return render();
     case "pcopy": { const ms = C.releveMonths(S), m = relMonth(), pv = ms.filter(x => x < m).pop(); S.releves[m] = { ...(S.releves[pv] || {}) }; UI.rel = m; return changed(); }
     case "pdel": { const m = relMonth(); if (await ask("Supprimer ce relevé ?", mName(m), "Supprimer", true)) { delete S.releves[m]; UI.rel = null; changed(); } return; }
     case "iadd": return modal(`<h2>Nouvelle ligne de patrimoine</h2><label for="inom">Nom</label><input class="in" id="inom" autofocus><label for="icat">Catégorie</label><select class="sel" id="icat" style="width:100%">${Object.entries(CATS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><div class="foot"><button class="btn" data-m="no">Annuler</button><button class="btn p" data-m="ok">Ajouter</button></div>`, a => { if (a === "no") closeModal(); if (a === "ok") { const n = $("#inom").value.trim(); if (!n) return; let k = S.items.length + 1; while (S.items.some(x => x.id === "i" + k)) k++; S.items.push({ id: "i" + k, nom: n, cat: $("#icat").value }); closeModal(); changed(); } });
-    case "radd": { const k = $("#nkw").value.trim(); if (!k) return $("#nkw").focus(); S.rules.push({ kw: k.toUpperCase(), poste: $("#npo").value }); toast("Règle ajoutée"); return changed(true); }
+    case "radd": { const k = $("#nkw").value.trim(); if (!k) return $("#nkw").focus(); S.rules.push({ kw: k.toUpperCase(), poste: $("#npo").value }); toast("Ajouté au classement automatique"); return changed(true); }
     case "aadd": S.abos.push({ nom: "Nouvel abonnement", cat: "", prix: 0, freq: "Mensuel", echeance: "", actif: true }); return changed();
     case "block": return lock();
     case "bforget": await IDB.del(idbName()); REMEMBER = false; bumpIdle(); toast("Clé oubliée sur cet appareil"); return render();
